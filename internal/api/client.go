@@ -92,6 +92,8 @@ type User struct {
 	Longitude  float64   `json:"longitude"`
 	Timezone   string    `json:"timezone"`
 	Locale     string    `json:"locale"`
+	BirthDate  *string   `json:"birth_date,omitempty"`
+	SunSign    string    `json:"sun_sign,omitempty"`
 	NotifyHour *int      `json:"notify_hour,omitempty"`
 	WebhookURL *string   `json:"webhook_url,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -230,6 +232,39 @@ type Location struct {
 	Timezone  string  `json:"timezone,omitempty"`
 }
 
+// AstroBody — планета в карте (долгота, знак, ретроградность).
+type AstroBody struct {
+	Name     string  `json:"name"`
+	Longitude float64 `json:"longitude"`
+	Sign     string  `json:"sign"`
+	Retro    bool    `json:"retro,omitempty"`
+}
+
+// AstroAspect — мажорный аспект между телами.
+type AstroAspect struct {
+	Type string  `json:"type"`
+	A    string  `json:"a"`
+	B    string  `json:"b"`
+	Orb  float64 `json:"orb"`
+}
+
+// Astro — локальный астроблок (VSOP87B + Меёс).
+type Astro struct {
+	Time             string        `json:"time"`
+	SunLongitude     float64       `json:"sun_longitude"`
+	SunSign          string        `json:"sun_sign"`
+	MoonLongitude    float64       `json:"moon_longitude"`
+	MoonSign         string        `json:"moon_sign"`
+	MoonIllumination float64       `json:"moon_illumination"`
+	MoonAgeDays      float64       `json:"moon_age_days"`
+	MoonPhase        string        `json:"moon_phase"`
+	Bodies           []AstroBody   `json:"bodies,omitempty"`
+	RetroCount       int           `json:"retro_count"`
+	Aspects          []AstroAspect `json:"aspects,omitempty"`
+	AspectCount      int           `json:"aspect_count"`
+	StressAspects    int           `json:"stress_aspects"`
+}
+
 // Conditions — все условия в точке пользователя.
 type Conditions struct {
 	Location     *Location         `json:"location"`
@@ -241,6 +276,7 @@ type Conditions struct {
 	Seismic      *Seismic          `json:"seismic,omitempty"`
 	Fires        *Fires            `json:"fires,omitempty"`
 	Climate      *ClimateNormals   `json:"climate,omitempty"`
+	Astro        *Astro            `json:"astro,omitempty"`
 	DayIndex     *DayIndex         `json:"day_index,omitempty"`
 	Errors       map[string]string `json:"errors,omitempty"`
 }
@@ -314,6 +350,7 @@ type Tomorrow struct {
 	KpAssumed       float64   `json:"kp_assumed"`
 	KpSource        string    `json:"kp_source,omitempty"`
 	DayIndex        *DayIndex `json:"day_index"`
+	Astro           *Astro    `json:"astro,omitempty"`
 }
 
 // ForecastResp — GET /api/v1/admin/users/{id}/forecast.

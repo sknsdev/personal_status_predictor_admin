@@ -3,6 +3,7 @@
 <p class="muted">
   {{f2 .U.Latitude}}, {{f2 .U.Longitude}} · {{.U.Timezone}} · язык {{.U.Locale}} · создан {{dt .U.CreatedAt}} ·
   оценок {{.U.RatingsCount}}
+  {{if .U.SunSign}}· знак {{.U.SunSign}}{{if .U.BirthDate}} ({{.U.BirthDate}}){{end}}{{end}}
 </p>
 
 {{if .C}}
@@ -99,6 +100,36 @@
     {{end}}
   </div>
 </section>
+
+{{if .C.Astro}}
+<section class="grid2">
+  <div class="panel">
+    <h2>Астрология сегодня</h2>
+    <p>Солнце в <b>{{.C.Astro.SunSign}}</b> · Луна в <b>{{.C.Astro.MoonSign}}</b>
+      ({{.C.Astro.MoonPhase}}, осв. {{f2 .C.Astro.MoonIllumination}})</p>
+    <table>
+      {{range .C.Astro.Bodies}}
+      <tr><td>{{.Name}}</td><td>{{.Sign}} {{f0 .Longitude}}°{{if .Retro}} <span class="bad">℞</span>{{end}}</td></tr>
+      {{end}}
+    </table>
+    <p class="muted">Ретроградных: {{.C.Astro.RetroCount}} · аспектов {{.C.Astro.AspectCount}}
+      (стресс-аспектов {{.C.Astro.StressAspects}})</p>
+  </div>
+  <div class="panel">
+    <h2>Аспекты</h2>
+    {{if .C.Astro.Aspects}}
+    <table>
+      <tr><th>Тип</th><th>Пара</th><th>Орб</th></tr>
+      {{range .C.Astro.Aspects}}
+      <tr><td>{{.Type}}</td><td>{{.A}} — {{.B}}</td><td>{{f1 .Orb}}°</td></tr>
+      {{end}}
+    </table>
+    {{else}}<p class="muted">нет мажорных аспектов</p>{{end}}
+    <p class="muted">Локальный расчёт (VSOP87B + Меёс) — без внешних API;
+      признаки идут в личную модель пользователя.</p>
+  </div>
+</section>
+{{end}}
 {{end}}
 
 {{if .F}}
@@ -121,6 +152,10 @@
       {{if .F.Tomorrow.DayIndex}}
       <tr><td>Индекс дня</td><td>{{f1 .F.Tomorrow.DayIndex.Score}}</td></tr>
       {{end}}
+      {{if .F.Tomorrow.Astro}}
+      <tr><td>Луна завтра</td><td>{{.F.Tomorrow.Astro.MoonPhase}} (осв. {{f2 .F.Tomorrow.Astro.MoonIllumination}})</td></tr>
+      <tr><td>Ретроградных</td><td>{{.F.Tomorrow.Astro.RetroCount}}</td></tr>
+      {{end}}
     </table>
   </div>
   <div class="panel">
@@ -131,7 +166,7 @@
       <tr><td>R² (hold-out)</td><td>{{if .F.Model.Holdout}}{{f2 .F.Model.Holdout}}{{else}}—{{end}}</td></tr>
       <tr><td>MAE</td><td>{{if .F.Model.MAE}}{{f1 .F.Model.MAE}}{{else}}—{{end}}</td></tr>
     </table>
-    <p class="muted">Метод деградирует: без оценок — чистый индекс, 1–4 — сдвиг от среднего, ≥5 — ridge-регрессия по 11 признакам.</p>
+    <p class="muted">Метод деградирует: без оценок — чистый индекс, 1–4 — сдвиг от среднего, ≥5 — ridge-регрессия по 15 признакам (включая астро: освещённость Луны, ретро-планеты, аспекты).</p>
   </div>
 </section>
 {{end}}
