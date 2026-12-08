@@ -12,6 +12,10 @@
     <h2>Индекс качества дня</h2>
     {{if .C.DayIndex}}
     <div class="score">{{f1 .C.DayIndex.Score}}<span class="muted">/100</span></div>
+    {{if .C.Personal}}
+    <p>Личный индекс: <b>{{f1 .C.Personal.PersonalDayIndex}}</b>
+      <span class="muted">(дельта {{signed .C.Personal.Delta}} по натальному Солнцу в знаке {{.C.Personal.SunSign}}{{if .C.Personal.Aspects}}, аспектов: {{len .C.Personal.Aspects}}{{end}})</span></p>
+    {{end}}
     {{if .C.DayIndex.Factors}}
     <table>
       <tr><th>Фактор</th><th>Штраф</th></tr>
