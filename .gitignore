@@ -1,5 +1,4 @@
 *.exe
-admin
 bin/
 .env
 *.test
