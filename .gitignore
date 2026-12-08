@@ -6,3 +6,4 @@ bin/
 *.out
 .idea/
 .vscode/
+admin_password.txt

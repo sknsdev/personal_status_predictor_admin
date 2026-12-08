@@ -8,24 +8,36 @@
 
 ## Безопасность
 
+- **Вход по паролю**: `PSP_ADMIN_PASSWORD` (если не задан — используется значение
+  `PSP_ADMIN_TOKEN`). Сессия — HttpOnly-cookie на 12 часов (sliding), stateless-токен
+  в URL больше не используется.
+- Сравнение пароля — постоянное время (`subtle`); промахи замедлены (600 мс).
+- **Anti-bruteforce**: после 5 неверных паролей IP блокируется (30 с, удвоение до 15 мин).
+- **CSRF-щит**: POST с чужим `Origin` отклоняется (403) + `SameSite=Lax` cookie.
 - Токен админ-API (`PSP_ADMIN_TOKEN`) живёт **только на сервере админки** и проксируется
   бэкенду в заголовке `X-Admin-Token` — в браузер не попадает.
 - Все мутирующие действия — POST-формы; удаление с подтверждением.
+- `/logout` в шапке завершает сессию.
+
+> Для публичного доступа ставьте админку за HTTPS-реверс-прокси (Caddy/nginx):
+> cookie автоматически помечается `Secure` при `X-Forwarded-Proto: https` или прямом TLS.
 
 ## Запуск
 
 ```bash
 # бэкенд уже работает на :8080 (personal_status_predictor, .env с PSP_ADMIN_TOKEN)
-$env:PSP_ADMIN_TOKEN = "e8e64060e46a2f90c4e5703fbb4f45c5"   # из .env бэкенда
+$env:PSP_ADMIN_TOKEN  = "e8e64060e46a2f90c4e5703fbb4f45c5"  # из .env бэкенда
+$env:PSP_ADMIN_PASSWORD = "<пароль для входа в панель>"      # или не задавайте = PSP_ADMIN_TOKEN
 go run ./cmd/admin
-# → http://localhost:8081
+# → http://localhost:8081 → редирект на /login
 ```
 
-| Переменная         | По умолчанию            | Смысл                             |
-|--------------------|-------------------------|-----------------------------------|
-| `PSP_ADMIN_ADDR`   | `:8081`                 | адрес админки                     |
-| `PSP_API_URL`      | `http://localhost:8080` | базовый URL бэкенда               |
-| `PSP_ADMIN_TOKEN`  | — (обязателен)          | токен admin-API бэкенда           |
+| Переменная          | По умолчанию            | Смысл                                     |
+|---------------------|-------------------------|-------------------------------------------|
+| `PSP_ADMIN_ADDR`    | `:8081`                 | адрес админки                             |
+| `PSP_API_URL`       | `http://localhost:8080` | базовый URL бэкенда                       |
+| `PSP_ADMIN_TOKEN`   | — (обязателен)          | токен admin-API бэкенда                   |
+| `PSP_ADMIN_PASSWORD`| = `PSP_ADMIN_TOKEN`     | пароль входа в панель                     |
 
 ## Страницы
 
@@ -55,11 +67,12 @@ Flash-сообщения после действий передаются query-
 
 ```
 cmd/admin/main.go          — запуск, graceful shutdown
-internal/config/config.go  — PSP_ADMIN_ADDR / PSP_API_URL / PSP_ADMIN_TOKEN
+internal/config/config.go  — PSP_ADMIN_ADDR / PSP_API_URL / PSP_ADMIN_TOKEN / PSP_ADMIN_PASSWORD
 internal/api/client.go     — типизированный клиент admin-API (X-Admin-Token)
 internal/api/metrics.go    — парсер экспозиции Prometheus (psp_*)
-internal/web/web.go        — маршруты, хендлеры, шаблоны (embed)
-internal/web/templates/    — layout + 4 страницы
+internal/auth/auth.go      — сессии (in-memory, sliding TTL), блокировка перебора по IP
+internal/web/web.go        — маршруты, authMW/originMW, хендлеры, шаблоны (embed)
+internal/web/templates/    — layout + 4 страницы + login
 internal/web/static/       — style.css
 ```
 

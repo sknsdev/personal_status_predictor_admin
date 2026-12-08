@@ -1,0 +1,11 @@
+{{define "content"}}
+<div class="login-card">
+  <h1>🛰 PSP Admin</h1>
+  <p class="login-sub">Панель управления предсказателем самочувствия.<br>Введите пароль администратора.</p>
+  <form method="post" action="/login" class="login-form">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <input type="password" name="password" placeholder="Пароль" autofocus required autocomplete="current-password">
+    <button type="submit">Войти →</button>
+  </form>
+</div>
+{{end}}

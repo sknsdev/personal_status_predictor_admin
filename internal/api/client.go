@@ -234,10 +234,10 @@ type Location struct {
 
 // AstroBody — планета в карте (долгота, знак, ретроградность).
 type AstroBody struct {
-	Name     string  `json:"name"`
+	Name      string  `json:"name"`
 	Longitude float64 `json:"longitude"`
-	Sign     string  `json:"sign"`
-	Retro    bool    `json:"retro,omitempty"`
+	Sign      string  `json:"sign"`
+	Retro     bool    `json:"retro,omitempty"`
 }
 
 // AstroAspect — мажорный аспект между телами.

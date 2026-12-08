@@ -2,6 +2,8 @@
 //
 // Все запросы к бэкенду идут через internal/api c PSP_ADMIN_TOKEN
 // на сервере; браузер общается только с админкой и токена не видит.
+// Доступ к панели — за логином: сессия в подписной HttpOnly-cookie
+// (внутренний Store), перебор пароля блокируется по IP.
 // Действия (POST) заканчиваются редиректом с flash-сообщением
 // в query-параметрах (?m=код, ?e=текст ошибки).
 package web
@@ -13,6 +15,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,15 +23,23 @@ import (
 	"time"
 
 	"psp_admin/internal/api"
+	"psp_admin/internal/auth"
 )
 
 //go:embed templates/*.html static/style.css
 var files embed.FS
 
+const (
+	sessionCookie = "psp_admin"
+	sessionTTL    = 12 * time.Hour
+)
+
 // Server — админский веб-сервер.
 type Server struct {
-	cli   *api.Client
-	pages map[string]*template.Template
+	cli      *api.Client
+	password string
+	sessions *auth.Store
+	pages    map[string]*template.Template
 }
 
 // PageBase — общие поля данных страниц (flash, ошибки, токен).
@@ -39,8 +50,8 @@ type PageBase struct {
 	NewToken string
 }
 
-// New — парсинг шаблонов и сборка сервера.
-func New(cli *api.Client) (*Server, error) {
+// New — парсинг шаблонов и сборка сервера; password — пароль входа.
+func New(cli *api.Client, password string) (*Server, error) {
 	funcs := template.FuncMap{
 		"f1":     func(v float64) string { return fmt.Sprintf("%.1f", v) },
 		"f2":     func(v float64) string { return fmt.Sprintf("%.2f", v) },
@@ -83,8 +94,8 @@ func New(cli *api.Client) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cli: cli, pages: map[string]*template.Template{}}
-	for _, name := range []string{"dashboard", "users", "user", "system"} {
+	s := &Server{cli: cli, password: password, sessions: auth.NewStore(sessionTTL), pages: map[string]*template.Template{}}
+	for _, name := range []string{"dashboard", "users", "user", "system", "login"} {
 		// Clone() обязателен: ParseFS мутирует получатель, без клона
 		// все страницы перезаписали бы общее определение "content".
 		clone, err := template.Must(base.Clone()).ParseFS(files, "templates/"+name+".html")
@@ -96,7 +107,9 @@ func New(cli *api.Client) (*Server, error) {
 	return s, nil
 }
 
-// Routes — маршрутизатор админки.
+// Routes — маршрутизатор админки. Всё, кроме /login и /static,
+// требует активную сессию; POST-действия дополнительно проходят
+// проверку Origin (дешёвый CSRF-щит поверх SameSite=Lax cookie).
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.dashboard)
@@ -110,8 +123,143 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /system", s.system)
 	mux.HandleFunc("POST /system/snapshot", s.sysSnapshot)
 	mux.HandleFunc("POST /system/prune", s.sysPrune)
+	mux.HandleFunc("POST /logout", s.logout)
 	mux.Handle("GET /static/", http.FileServer(http.FS(files)))
-	return logMW(mux)
+	protected := originMW(s.authMW(mux))
+
+	login := http.NewServeMux()
+	login.HandleFunc("GET /login", s.loginGET)
+	login.HandleFunc("POST /login", s.loginPOST)
+
+	root := http.NewServeMux()
+	root.Handle("/login", login)
+	root.Handle("/static/", http.FileServer(http.FS(files)))
+	root.Handle("/", protected)
+	return logMW(root)
+}
+
+// authMW — пропускает только запросы с живой сессией.
+func (s *Server) authMW(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie(sessionCookie); err == nil && s.sessions.Valid(c.Value) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		back := r.URL.Path
+		if r.URL.RawQuery != "" {
+			back += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(back), http.StatusSeeOther)
+	})
+}
+
+// originMW — CSRF-щит: если браузер прислал Origin, его хост должен
+// совпадать с хостом запроса (иначе POST подделан с чужой страницы).
+func originMW(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if o := r.Header.Get("Origin"); o != "" {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+					http.Error(w, "cross-origin POST rejected", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// loginData — страница входа.
+type loginData struct {
+	PageBase
+	Next string
+}
+
+func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
+	data := loginData{PageBase: baseOf(r), Next: safeNext(r)}
+	data.Title = "Вход"
+	if c, err := r.Cookie(sessionCookie); err == nil && s.sessions.Valid(c.Value) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.render(w, "login", data)
+}
+
+func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	ip := clientIP(r)
+	next := safeNext(r)
+	if locked, wait := s.sessions.Locked(ip); locked {
+		log.Printf("login: ip %s locked, retry in %s", ip, wait)
+		http.Redirect(w, r, "/login?e="+url.QueryEscape(fmt.Sprintf("Слишком много попыток. Подождите %s.", wait)), http.StatusSeeOther)
+		return
+	}
+	if !auth.EqualPassword(r.PostFormValue("password"), s.password) {
+		s.sessions.Fail(ip)
+		time.Sleep(600 * time.Millisecond) // одинаково медленно для всех промахов
+		http.Redirect(w, r, "/login?e="+url.QueryEscape("Неверный пароль.")+"&next="+url.QueryEscape(next), http.StatusSeeOther)
+		return
+	}
+	s.sessions.Reset(ip)
+	s.setSessionCookie(w, r, s.sessions.Create())
+	log.Printf("login: ok from %s", ip)
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// logout — завершение сессии.
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		s.sessions.Delete(c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// setSessionCookie — HttpOnly + SameSite=Lax; Secure за обратным прокси
+// (X-Forwarded-Proto=https) или при прямом TLS.
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, id string) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    id,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   int(sessionTTL / time.Second),
+	})
+}
+
+// safeNext — адрес для возврата после входа: только локальные пути,
+// чтобы login нельзя было использовать как open redirect.
+func safeNext(r *http.Request) string {
+	n := r.FormValue("next")
+	if n == "" || !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") {
+		return "/"
+	}
+	if len(n) > 512 {
+		return "/"
+	}
+	return n
+}
+
+// clientIP — IP для счётчика промахов (за прокси доверяем X-Forwarded-For
+// только если он есть; иначе RemoteAddr).
+func clientIP(r *http.Request) string {
+	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+		if host, _, err := net.SplitHostPort(strings.TrimSpace(strings.Split(xf, ",")[0])); err == nil {
+			return host
+		}
+		return strings.TrimSpace(strings.Split(xf, ",")[0])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func logMW(next http.Handler) http.Handler {
