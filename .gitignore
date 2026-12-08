@@ -1,0 +1,8 @@
+*.exe
+admin
+bin/
+.env
+*.test
+*.out
+.idea/
+.vscode/

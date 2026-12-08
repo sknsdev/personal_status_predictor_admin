@@ -1,0 +1,60 @@
+{{define "content"}}
+<h1>Система</h1>
+
+<section class="grid2">
+  <div class="panel">
+    <h2>Обслуживание</h2>
+    <form method="post" action="/system/snapshot" class="inline">
+      <button>Снапшот всех пользователей</button>
+    </form>
+    <form method="post" action="/system/prune" class="inline">
+      <label>Retention: удалять снапшоты старше
+        <input type="number" name="days" value="365" min="1" max="3650" style="width:6em"> дней
+      </label>
+      <button>Очистить</button>
+    </form>
+    <p class="muted">Снапшоты без оценок в ±24 ч удаляются; с оценками остаются (это обучающие данные).
+    Проход снапшотера в фоне и так крутится каждые PSP_SNAPSHOT_POLL — кнопка форсирует его.</p>
+  </div>
+  <div class="panel">
+    <h2>Состояние</h2>
+    {{if .M}}
+    <p>Снапшотер: последний проход <b>{{secs .M.SnapshotPass}}</b>, записано <b>{{f0 .M.SnapshotUsers}}</b>.</p>
+    {{range .M.Digest}}<p>Дайджесты «{{.Result}}»: {{.Count}}</p>{{end}}
+    {{else}}
+    <p class="muted">Метрики недоступны: {{.MetricsErr}}</p>
+    {{end}}
+  </div>
+</section>
+
+{{if .M}}
+<section class="grid2">
+  <div>
+    <h2>Внешние источники</h2>
+    <table>
+      <tr><th>Источник</th><th>OK</th><th>Ошибок</th></tr>
+      {{range .M.Sources}}
+      <tr><td>{{.Name}}</td><td>{{.OK}}</td><td{{if .Error}} class="bad"{{end}}>{{.Error}}</td></tr>
+      {{end}}
+    </table>
+  </div>
+  <div>
+    <h2>Кэши</h2>
+    <table>
+      <tr><th>Кэш</th><th>Попаданий</th><th>Промахов</th><th>Hit&nbsp;%</th></tr>
+      {{range .M.Caches}}
+      <tr><td>{{.Name}}</td><td>{{.Hit}}</td><td>{{.Miss}}</td><td>{{f1 .HitRate}}</td></tr>
+      {{end}}
+    </table>
+  </div>
+</section>
+
+<h2>Маршруты</h2>
+<table class="wide">
+  <tr><th>Маршрут</th><th>Запросов</th><th>Ср. время</th></tr>
+  {{range .M.Routes}}
+  <tr><td><code>{{.Route}}</code></td><td>{{.Count}}</td><td>{{secs .AvgSec}}</td></tr>
+  {{end}}
+</table>
+{{end}}
+{{end}}

@@ -1,0 +1,25 @@
+{{define "layout.html"}}<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} — PSP Admin</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">🛰 PSP <b>Admin</b></div>
+  <nav>
+    <a href="/">Дашборд</a>
+    <a href="/users">Пользователи</a>
+    <a href="/system">Система</a>
+  </nav>
+</header>
+<main>
+{{if .Flash}}<div class="flash ok">{{.Flash}}</div>{{end}}
+{{if .FlashErr}}<div class="flash err">{{.FlashErr}}</div>{{end}}
+{{if .NewToken}}<div class="flash token">Новый API-токен: <code>{{.NewToken}}</code> — сохраните, показывается один раз.</div>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

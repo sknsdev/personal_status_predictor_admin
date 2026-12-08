@@ -1,0 +1,24 @@
+{{define "content"}}
+<h1>Пользователи <span class="muted">({{len .Items}})</span></h1>
+<table class="wide">
+  <tr>
+    <th>ID</th><th>Имя</th><th>Точка</th><th>Таймзона</th><th>Язык</th>
+    <th>Дайджест</th><th>Оценок</th><th>Последний снапшот</th><th>Последняя оценка</th>
+  </tr>
+  {{range .Items}}
+  <tr>
+    <td><a href="/users/{{.ID}}">{{.ID}}</a></td>
+    <td><a href="/users/{{.ID}}">{{.Name}}</a></td>
+    <td>{{f2 .Latitude}}, {{f2 .Longitude}}</td>
+    <td>{{.Timezone}}</td>
+    <td>{{.Locale}}</td>
+    <td>{{if .NotifyHour}}{{pint .NotifyHour}}{{if .WebhookURL}}<br><span class="muted">+ webhook</span>{{end}}{{else}}—{{end}}</td>
+    <td>{{.RatingsCount}}</td>
+    <td>{{dtp .LastObsAt}}</td>
+    <td>{{dtp .LastRatingAt}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="9" class="muted">пользователей нет</td></tr>
+  {{end}}
+</table>
+{{end}}

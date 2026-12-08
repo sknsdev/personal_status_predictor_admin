@@ -1,0 +1,65 @@
+{{define "content"}}
+<h1>Дашборд</h1>
+
+<section class="cards">
+  <div class="card"><div class="num">{{if .StatsOK}}{{.Stats.Users}}{{else}}—{{end}}</div><div class="lbl">Пользователей</div></div>
+  <div class="card"><div class="num">{{if .StatsOK}}{{.Stats.Observations}}{{else}}—{{end}}</div><div class="lbl">Снапшотов условий</div></div>
+  <div class="card"><div class="num">{{if .StatsOK}}{{.Stats.Ratings}}{{else}}—{{end}}</div><div class="lbl">Оценок самочувствия</div></div>
+  <div class="card"><div class="num">{{dtp .Stats.LastObsAt}}</div><div class="lbl">Последний снапшот</div></div>
+</section>
+
+{{if .M}}
+<section class="grid2">
+  <div>
+    <h2>Внешние источники</h2>
+    <table>
+      <tr><th>Источник</th><th>OK</th><th>Ошибок</th></tr>
+      {{range .M.Sources}}
+      <tr><td>{{.Name}}</td><td>{{.OK}}</td><td{{if .Error}} class="bad"{{end}}>{{.Error}}</td></tr>
+      {{else}}
+      <tr><td colspan="3">нет данных</td></tr>
+      {{end}}
+    </table>
+  </div>
+  <div>
+    <h2>Кэши</h2>
+    <table>
+      <tr><th>Кэш</th><th>Попаданий</th><th>Промахов</th><th>Hit&nbsp;%</th></tr>
+      {{range .M.Caches}}
+      <tr><td>{{.Name}}</td><td>{{.Hit}}</td><td>{{.Miss}}</td><td>{{f1 .HitRate}}</td></tr>
+      {{else}}
+      <tr><td colspan="4">нет данных</td></tr>
+      {{end}}
+    </table>
+  </div>
+</section>
+
+<section class="grid2">
+  <div>
+    <h2>Снапшотер</h2>
+    <p>Последний проход: <b>{{secs .M.SnapshotPass}}</b>, записано пользователей: <b>{{f0 .M.SnapshotUsers}}</b>.</p>
+    {{if .M.Digest}}
+    <h2>Дайджесты</h2>
+    <table>
+      <tr><th>Результат</th><th>Отправок</th></tr>
+      {{range .M.Digest}}<tr><td>{{.Result}}</td><td>{{.Count}}</td></tr>{{end}}
+    </table>
+    {{end}}
+  </div>
+  <div>
+    <h2>Топ маршрутов</h2>
+    <table>
+      <tr><th>Маршрут</th><th>Запросов</th><th>Ср. время</th></tr>
+      {{$show := 8}}
+      {{range $i, $rt := .M.Routes}}
+      {{if lt $i $show}}
+      <tr><td><code>{{$rt.Route}}</code></td><td>{{$rt.Count}}</td><td>{{secs $rt.AvgSec}}</td></tr>
+      {{end}}
+      {{end}}
+    </table>
+  </div>
+</section>
+{{else}}
+<p class="muted">Метрики недоступны: {{.MetricsErr}}</p>
+{{end}}
+{{end}}

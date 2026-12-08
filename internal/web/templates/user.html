@@ -1,0 +1,208 @@
+{{define "content"}}
+<h1>{{.U.Name}} <span class="muted">#{{.U.ID}}</span></h1>
+<p class="muted">
+  {{f2 .U.Latitude}}, {{f2 .U.Longitude}} · {{.U.Timezone}} · язык {{.U.Locale}} · создан {{dt .U.CreatedAt}} ·
+  оценок {{.U.RatingsCount}}
+</p>
+
+{{if .C}}
+<section class="grid2">
+  <div class="panel">
+    <h2>Индекс качества дня</h2>
+    {{if .C.DayIndex}}
+    <div class="score">{{f1 .C.DayIndex.Score}}<span class="muted">/100</span></div>
+    {{if .C.DayIndex.Factors}}
+    <table>
+      <tr><th>Фактор</th><th>Штраф</th></tr>
+      {{range .C.DayIndex.Factors}}
+      <tr><td>{{.Name}}</td><td class="bad">{{.Delta}}</td></tr>
+      {{end}}
+    </table>
+    {{else}}<p class="muted">Штрафов нет — день ровный.</p>{{end}}
+    {{end}}
+    {{if .C.Climate}}
+    <p class="muted">Сезонная норма ({{.C.Climate.Years}} л.): {{f1 .C.Climate.NormalTempC}} °C,
+      {{f0 .C.Climate.NormalPressure}} гПа</p>
+    {{end}}
+  </div>
+
+  <div class="panel">
+    <h2>Погода сейчас</h2>
+    {{if .C.Weather}}
+    <table>
+      <tr><td>Температура</td><td>{{f1 .C.Weather.Temperature}} °C <span class="muted">(ощущ. {{f1 .C.Weather.ApparentTemp}})</span></td></tr>
+      <tr><td>Давление</td><td>{{f1 .C.Weather.PressureMSL}} гПа <span class="muted">({{signed .C.Weather.PressureTrend}} за 3 ч)</span></td></tr>
+      <tr><td>Влажность</td><td>{{f0 .C.Weather.Humidity}} %</td></tr>
+      <tr><td>Ветер</td><td>{{f1 .C.Weather.WindSpeed}} км/ч <span class="muted">(порывы {{f1 .C.Weather.WindGusts}})</span></td></tr>
+      <tr><td>УФ</td><td>{{f1 .C.Weather.UVIndex}}</td></tr>
+      <tr><td>Осадки</td><td>{{f1 .C.Weather.Precipitation}} мм</td></tr>
+      <tr><td>Световой день</td><td>{{dur .C.Weather.DaylightSecs}} <span class="muted">({{.C.Weather.Sunrise}}–{{.C.Weather.Sunset}})</span></td></tr>
+    </table>
+    {{else}}<p class="muted">нет данных</p>{{end}}
+  </div>
+</section>
+
+<section class="grid2">
+  <div class="panel">
+    <h2>Воздух и пыльца</h2>
+    {{if .C.AirQuality}}
+    <table>
+      <tr><td>Европейский AQI</td><td>{{f0 .C.AirQuality.EuropeanAQI}}</td></tr>
+      <tr><td>PM2.5 / PM10</td><td>{{f1 .C.AirQuality.PM25}} / {{f1 .C.AirQuality.PM10}} мкг/м³</td></tr>
+      {{range $k, $v := .C.AirQuality.Pollen}}
+      <tr><td>Пыльца: {{$k}}</td><td>{{f0 $v}} зёрен/м³</td></tr>
+      {{end}}
+    </table>
+    {{else}}<p class="muted">нет данных</p>{{end}}
+    {{if .C.StationAQ}}
+    <h3>Станция: {{.C.StationAQ.Name}} ({{f1 .C.StationAQ.DistanceKm}} км)</h3>
+    <table>
+      {{range $k, $v := .C.StationAQ.Values}}
+      <tr><td>{{$k}}</td><td>{{f1 $v}}</td></tr>
+      {{end}}
+    </table>
+    {{end}}
+  </div>
+
+  <div class="panel">
+    <h2>Космос и земля</h2>
+    {{if .C.SpaceWeather}}
+    {{if .C.SpaceWeather.KpLatest}}
+    <p>Планетарный Kp: <b>{{f1 .C.SpaceWeather.KpLatest.Kp}}</b></p>
+    {{end}}
+    {{if .C.SpaceWeather.IPG}}
+    <table>
+      <tr><td>Геомагнитика (ИПГ)</td><td>{{.C.SpaceWeather.IPG.Magnetic.Description}}</td></tr>
+      <tr><td>Рентген</td><td>{{.C.SpaceWeather.IPG.Xray.Description}}</td></tr>
+      <tr><td>Протоника</td><td>{{.C.SpaceWeather.IPG.Particles.Description}}</td></tr>
+    </table>
+    {{end}}
+    {{end}}
+    {{if .C.Fires}}
+    <p>Пожары в радиусе {{f0 .C.Fires.RadiusKm}} км: <b>{{.C.Fires.Count}}</b>
+      {{if .C.Fires.Count}}<span class="muted">ближайший {{f1 .C.Fires.NearestKm}} км</span>{{end}}</p>
+    {{end}}
+    {{if .C.Seismic}}
+    <p>Землетрясения за сутки: <b>{{len .C.Seismic.Events}}</b></p>
+    {{if .C.Seismic.Events}}
+    <table>
+      {{range $i, $q := .C.Seismic.Events}}
+      {{if lt $i 3}}
+      <tr><td>M {{f1 $q.Magnitude}}</td><td>{{f1 $q.DistanceKm}} км</td><td class="muted">{{$q.Place}}</td></tr>
+      {{end}}
+      {{end}}
+    </table>
+    {{end}}
+    {{end}}
+    {{if .C.Errors}}
+    <p class="bad">Ошибки источников: {{range $k, $v := .C.Errors}}{{$k}} {{end}}</p>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+{{if .F}}
+<section class="grid2">
+  <div class="panel">
+    <h2>Прогноз на завтра</h2>
+    <div class="score">{{f1 .F.Prediction.Value}}<span class="muted">/100</span></div>
+    <p>
+      метод: <b>{{.F.Prediction.Method}}</b> · уверенность: <b>{{.F.Prediction.Confidence}}</b><br>
+      <span class="muted">диапазон {{f0 .F.Prediction.RangeLow}}–{{f0 .F.Prediction.RangeHigh}}</span>
+    </p>
+    <table>
+      <tr><td>Температура</td><td>{{f1 .F.Tomorrow.TempMinC}}…{{f1 .F.Tomorrow.TempMaxC}} °C</td></tr>
+      <tr><td>Давление</td><td>{{f1 .F.Tomorrow.PressureMinMSL}}…{{f1 .F.Tomorrow.PressureMaxMSL}} гПа</td></tr>
+      <tr><td>Осадки</td><td>{{f1 .F.Tomorrow.PrecipSumMM}} мм</td></tr>
+      <tr><td>Ветер до</td><td>{{f1 .F.Tomorrow.WindMaxKMH}} км/ч</td></tr>
+      <tr><td>УФ до</td><td>{{f1 .F.Tomorrow.UVIndexMax}}</td></tr>
+      <tr><td>EAQI / PM2.5</td><td>{{f0 .F.Tomorrow.EAQI}} / {{f1 .F.Tomorrow.PM25}}</td></tr>
+      <tr><td>Kp ({{.F.Tomorrow.KpSource}})</td><td>{{f1 .F.Tomorrow.KpAssumed}}</td></tr>
+      {{if .F.Tomorrow.DayIndex}}
+      <tr><td>Индекс дня</td><td>{{f1 .F.Tomorrow.DayIndex.Score}}</td></tr>
+      {{end}}
+    </table>
+  </div>
+  <div class="panel">
+    <h2>Модель пользователя</h2>
+    <table>
+      <tr><td>Обучающих пар</td><td>{{.F.Model.Samples}}</td></tr>
+      <tr><td>Средняя оценка</td><td>{{f1 .F.Model.MeanRating}}</td></tr>
+      <tr><td>R² (hold-out)</td><td>{{if .F.Model.Holdout}}{{f2 .F.Model.Holdout}}{{else}}—{{end}}</td></tr>
+      <tr><td>MAE</td><td>{{if .F.Model.MAE}}{{f1 .F.Model.MAE}}{{else}}—{{end}}</td></tr>
+    </table>
+    <p class="muted">Метод деградирует: без оценок — чистый индекс, 1–4 — сдвиг от среднего, ≥5 — ridge-регрессия по 11 признакам.</p>
+  </div>
+</section>
+{{end}}
+
+<section class="grid2">
+  <div class="panel">
+    <h2>Оценки самочувствия</h2>
+    {{if .Spark}}
+    <svg viewBox="0 0 220 44" class="spark" preserveAspectRatio="none">
+      <polyline fill="none" stroke="var(--accent)" stroke-width="2" points="{{.Spark}}"/>
+    </svg>
+    {{end}}
+    <table>
+      <tr><th>День</th><th>Оценка</th><th>Заметка</th></tr>
+      {{range .R.Items}}
+      <tr><td>{{.RatedOn}}</td><td>{{.Value}}</td><td class="muted">{{.Note}}</td></tr>
+      {{else}}
+      <tr><td colspan="3" class="muted">оценок нет</td></tr>
+      {{end}}
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>История снапшотов</h2>
+    <table>
+      <tr><th>Время</th><th>Индекс</th></tr>
+      {{range .Hist}}
+      <tr>
+        <td>{{dt .ObservedAt}}</td>
+        <td>{{if .Score}}{{f1 .Score}}{{else}}<span class="muted">—</span>{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="2" class="muted">снимков нет</td></tr>
+      {{end}}
+    </table>
+  </div>
+</section>
+
+<section class="grid2">
+  <div class="panel">
+    <h2>Действия</h2>
+    <form method="post" action="/users/{{.U.ID}}/backfill" class="inline">
+      <label>Дозаполнить историю, дней:
+        <input type="number" name="days" value="30" min="1" max="92" style="width:5em">
+      </label>
+      <button>Дозаполнить</button>
+    </form>
+    <form method="post" action="/users/{{.U.ID}}/snapshot" class="inline">
+      <button>Снапшот сейчас</button>
+    </form>
+    <form method="post" action="/users/{{.U.ID}}/notify" class="stack">
+      <label>Дайджест: час местного времени
+        <input type="number" name="hour" value="{{phour .U.NotifyHour}}" placeholder="пусто = выкл" style="width:7em">
+      </label>
+      <label>Webhook URL
+        <input type="text" name="webhook_url" value="{{pstr .U.WebhookURL}}" placeholder="https://…" style="width:100%">
+      </label>
+      <button>Сохранить</button>
+      <p class="muted">Пустые поля = дайджест выключен. Час вне 0–23 → ошибка.</p>
+    </form>
+  </div>
+  <div class="panel">
+    <h2>Опасная зона</h2>
+    <form method="post" action="/users/{{.U.ID}}/token" class="inline">
+      <button>Перевыпустить API-токен</button>
+    </form>
+    <form method="post" action="/users/{{.U.ID}}/delete" class="inline"
+          onsubmit="return confirm('Удалить пользователя {{.U.Name}} и все его данные?')">
+      <button class="danger">Удалить пользователя</button>
+    </form>
+    <p class="muted">Удаление убирает и оценки, и историю снапшотов (каскад). Токен перевыпускается мгновенно, старый перестаёт работать.</p>
+  </div>
+</section>
+{{end}}
