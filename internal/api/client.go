@@ -265,7 +265,8 @@ type Astro struct {
 	StressAspects    int           `json:"stress_aspects"`
 }
 
-// Personal — персональный блок индекса дня (натальное Солнце, транзиты, дельта).
+// Personal — персональный блок индекса дня (натальное Солнце, транзиты,
+// личная ML-поправка к нормам).
 type Personal struct {
 	SunSign          string        `json:"sun_sign"`
 	SunLongitude     float64       `json:"sun_longitude"`
@@ -273,6 +274,10 @@ type Personal struct {
 	MoonHarmony      string        `json:"moon_harmony"`
 	Delta            float64       `json:"delta"`
 	PersonalDayIndex float64       `json:"personal_day_index"`
+	MlDelta          float64       `json:"ml_delta"`
+	MlSamples        int           `json:"ml_samples"`
+	MlConfidence     string        `json:"ml_confidence"`
+	NormMode         string        `json:"norm_mode,omitempty"`
 }
 
 // Conditions — все условия в точке пользователя.

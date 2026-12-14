@@ -15,6 +15,13 @@
     {{if .C.Personal}}
     <p>Личный индекс: <b>{{f1 .C.Personal.PersonalDayIndex}}</b>
       <span class="muted">(дельта {{signed .C.Personal.Delta}} по натальному Солнцу в знаке {{.C.Personal.SunSign}}{{if .C.Personal.Aspects}}, аспектов: {{len .C.Personal.Aspects}}{{end}})</span></p>
+    {{if gt .C.Personal.MlSamples 0}}
+    <p class="muted">Личная ML-поправка: {{signed .C.Personal.MlDelta}}
+      ({{.C.Personal.MlSamples}} дн. обучения, доверие {{.C.Personal.MlConfidence}},
+      норма давления: {{.C.Personal.NormMode}})</p>
+    {{else}}
+    <p class="muted">Личная ML-поправка ещё копит данные (нужно ≥8 дней с оценками).</p>
+    {{end}}
     {{end}}
     {{if .C.DayIndex.Factors}}
     <table>
