@@ -1,7 +1,8 @@
 // Package config — конфигурация админки из переменных окружения.
 //
 // PSP_ADMIN_ADDR     — адрес, на котором слушает админка (по умолчанию :8081)
-// PSP_API_URL        — базовый URL бэкенда (по умолчанию http://localhost:8080)
+// PSP_API_URL        — базовый URL бэкенда (по умолчанию https://psp.fq3.ru;
+//                       для локального backend — http://localhost:8080)
 // PSP_ADMIN_TOKEN    — токен админ-API бэкенда (обязателен)
 // PSP_ADMIN_PASSWORD — пароль входа в панель; если пуст, используется
 //
@@ -30,7 +31,7 @@ type Config struct {
 func Load() Config {
 	cfg := Config{
 		Addr:       env("PSP_ADMIN_ADDR", ":8081"),
-		APIURL:     strings.TrimRight(env("PSP_API_URL", "http://localhost:8080"), "/"),
+		APIURL:     strings.TrimRight(env("PSP_API_URL", "https://psp.fq3.ru"), "/"),
 		AdminToken: os.Getenv("PSP_ADMIN_TOKEN"),
 		Password:   os.Getenv("PSP_ADMIN_PASSWORD"),
 		Timeout:    30 * time.Second,

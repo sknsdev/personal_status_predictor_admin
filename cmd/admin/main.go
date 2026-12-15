@@ -1,7 +1,8 @@
 // Админка personal_status_predictor — веб-панель поверх admin-API бэкенда.
 //
 // Запуск: PSP_ADMIN_TOKEN=<токен из .env бэкенда> go run ./cmd/admin
-// По умолчанию слушает :8081 и ходит в бэкенд на :8080.
+// По умолчанию слушает :8081 и ходит в боевой бэкенд https://psp.fq3.ru
+// (локально: PSP_API_URL=http://localhost:8080).
 package main
 
 import (

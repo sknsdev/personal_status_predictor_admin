@@ -19,15 +19,30 @@
 - Все мутирующие действия — POST-формы; удаление с подтверждением.
 - `/logout` в шапке завершает сессию.
 
-> Для публичного доступа ставьте админку за HTTPS-реверс-прокси (Caddy/nginx):
-> cookie автоматически помечается `Secure` при `X-Forwarded-Proto: https` или прямом TLS.
+## Адреса
+
+| Что | Адрес |
+|---|---|
+| Админ-панель (боевая) | `https://adminpsp.fq3.ru` |
+| Backend API (боевой) | `https://psp.fq3.ru` |
+| Локальный запуск | `http://localhost:8081` → `http://localhost:8080` |
+
+Публичные адреса работают только по HTTPS: реверс-прокси терминирует TLS и
+передаёт `X-Forwarded-Proto: https`, поэтому cookie сессии получает `Secure`
+автоматически. В docker-стеке админка ходит во внутренний backend по
+`http://server:8080` (см. `personal_status_predictor/deploy/docker-compose.yml`).
 
 ## Запуск
+
+Боевая панель: `https://adminpsp.fq3.ru` → вход по `PSP_ADMIN_PASSWORD`.
+
+Локально (backend на `http://localhost:8080`):
 
 ```bash
 # бэкенд уже работает на :8080 (personal_status_predictor, .env с PSP_ADMIN_TOKEN)
 $env:PSP_ADMIN_TOKEN  = "e8e64060e46a2f90c4e5703fbb4f45c5"  # из .env бэкенда
 $env:PSP_ADMIN_PASSWORD = "<пароль для входа в панель>"      # или не задавайте = PSP_ADMIN_TOKEN
+$env:PSP_API_URL      = "http://localhost:8080"              # иначе боевой https://psp.fq3.ru
 go run ./cmd/admin
 # → http://localhost:8081 → редирект на /login
 ```
@@ -35,7 +50,7 @@ go run ./cmd/admin
 | Переменная          | По умолчанию            | Смысл                                     |
 |---------------------|-------------------------|-------------------------------------------|
 | `PSP_ADMIN_ADDR`    | `:8081`                 | адрес админки                             |
-| `PSP_API_URL`       | `http://localhost:8080` | базовый URL бэкенда                       |
+| `PSP_API_URL`       | `https://psp.fq3.ru`    | базовый URL бэкенда (локально — `http://localhost:8080`) |
 | `PSP_ADMIN_TOKEN`   | — (обязателен)          | токен admin-API бэкенда                   |
 | `PSP_ADMIN_PASSWORD`| = `PSP_ADMIN_TOKEN`     | пароль входа в панель                     |
 
