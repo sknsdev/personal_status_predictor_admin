@@ -6,16 +6,17 @@
 // (внутренний Store), перебор пароля блокируется по IP.
 // Действия (POST) заканчиваются редиректом с flash-сообщением
 // в query-параметрах (?m=код, ?e=текст ошибки).
+//
+// Файлы пакета разделены по секциям: dashboard.go, users.go, user.go,
+// system.go, login.go. Каждая секция регистрирует свои маршруты в
+// Routes() через registerX(mux) и владеет своим шаблоном. Общие вещи
+// (Server, middleware, render/redirect, шаблонные функции) — здесь.
 package web
 
 import (
-	"context"
-	"embed"
-	"encoding/json"
 	"fmt"
 	"html/template"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,9 +26,6 @@ import (
 	"psp_admin/internal/api"
 	"psp_admin/internal/auth"
 )
-
-//go:embed templates/*.html static/style.css
-var files embed.FS
 
 const (
 	sessionCookie = "psp_admin"
@@ -42,12 +40,27 @@ type Server struct {
 	pages    map[string]*template.Template
 }
 
-// PageBase — общие поля данных страниц (flash, ошибки, токен).
+// PageBase — общие поля данных страниц (flash, ошибки, токен, активный пункт навигации).
 type PageBase struct {
 	Title    string
+	Nav      string // "dashboard" | "users" | "system" — активный пункт меню (см. navOf)
 	Flash    string
 	FlashErr string
 	NewToken string
+}
+
+// navOf — активный раздел меню по пути запроса.
+func navOf(r *http.Request) string {
+	switch p := r.URL.Path; {
+	case p == "/":
+		return "dashboard"
+	case strings.HasPrefix(p, "/users"):
+		return "users"
+	case strings.HasPrefix(p, "/system"):
+		return "system"
+	default:
+		return ""
+	}
 }
 
 // New — парсинг шаблонов и сборка сервера; password — пароль входа.
@@ -90,19 +103,14 @@ func New(cli *api.Client, password string) (*Server, error) {
 		},
 		"secs": api.FormatSeconds,
 	}
-	base, err := template.New("layout.html").Funcs(funcs).ParseFS(files, "templates/layout.html")
-	if err != nil {
-		return nil, err
+	s := &Server{
+		cli:      cli,
+		password: password,
+		sessions: auth.NewStore(sessionTTL),
+		pages:    map[string]*template.Template{},
 	}
-	s := &Server{cli: cli, password: password, sessions: auth.NewStore(sessionTTL), pages: map[string]*template.Template{}}
-	for _, name := range []string{"dashboard", "users", "user", "system", "login"} {
-		// Clone() обязателен: ParseFS мутирует получатель, без клона
-		// все страницы перезаписали бы общее определение "content".
-		clone, err := template.Must(base.Clone()).ParseFS(files, "templates/"+name+".html")
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", name, err)
-		}
-		s.pages[name] = clone
+	if err := s.loadTemplates(funcs); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -112,24 +120,15 @@ func New(cli *api.Client, password string) (*Server, error) {
 // проверку Origin (дешёвый CSRF-щит поверх SameSite=Lax cookie).
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.dashboard)
-	mux.HandleFunc("GET /users", s.users)
-	mux.HandleFunc("GET /users/{id}", s.user)
-	mux.HandleFunc("POST /users/{id}/backfill", s.userBackfill)
-	mux.HandleFunc("POST /users/{id}/snapshot", s.userSnapshot)
-	mux.HandleFunc("POST /users/{id}/notify", s.userNotify)
-	mux.HandleFunc("POST /users/{id}/token", s.userResetToken)
-	mux.HandleFunc("POST /users/{id}/delete", s.userDelete)
-	mux.HandleFunc("GET /system", s.system)
-	mux.HandleFunc("POST /system/snapshot", s.sysSnapshot)
-	mux.HandleFunc("POST /system/prune", s.sysPrune)
+	s.registerDashboard(mux)
+	s.registerUsers(mux)
+	s.registerUser(mux)
+	s.registerSystem(mux)
 	mux.HandleFunc("POST /logout", s.logout)
-	mux.Handle("GET /static/", http.FileServer(http.FS(files)))
 	protected := originMW(s.authMW(mux))
 
 	login := http.NewServeMux()
-	login.HandleFunc("GET /login", s.loginGET)
-	login.HandleFunc("POST /login", s.loginPOST)
+	s.registerLogin(login)
 
 	root := http.NewServeMux()
 	root.Handle("/login", login)
@@ -169,99 +168,6 @@ func originMW(next http.Handler) http.Handler {
 	})
 }
 
-// loginData — страница входа.
-type loginData struct {
-	PageBase
-	Next string
-}
-
-func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
-	data := loginData{PageBase: baseOf(r), Next: safeNext(r)}
-	data.Title = "Вход"
-	if c, err := r.Cookie(sessionCookie); err == nil && s.sessions.Valid(c.Value) {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
-	s.render(w, "login", data)
-}
-
-func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	ip := clientIP(r)
-	next := safeNext(r)
-	if locked, wait := s.sessions.Locked(ip); locked {
-		log.Printf("login: ip %s locked, retry in %s", ip, wait)
-		http.Redirect(w, r, "/login?e="+url.QueryEscape(fmt.Sprintf("Слишком много попыток. Подождите %s.", wait)), http.StatusSeeOther)
-		return
-	}
-	if !auth.EqualPassword(r.PostFormValue("password"), s.password) {
-		s.sessions.Fail(ip)
-		time.Sleep(600 * time.Millisecond) // одинаково медленно для всех промахов
-		http.Redirect(w, r, "/login?e="+url.QueryEscape("Неверный пароль.")+"&next="+url.QueryEscape(next), http.StatusSeeOther)
-		return
-	}
-	s.sessions.Reset(ip)
-	s.setSessionCookie(w, r, s.sessions.Create())
-	log.Printf("login: ok from %s", ip)
-	http.Redirect(w, r, next, http.StatusSeeOther)
-}
-
-// logout — завершение сессии.
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		s.sessions.Delete(c.Value)
-	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}
-
-// setSessionCookie — HttpOnly + SameSite=Lax; Secure за обратным прокси
-// (X-Forwarded-Proto=https) или при прямом TLS.
-func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, id string) {
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    id,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure,
-		MaxAge:   int(sessionTTL / time.Second),
-	})
-}
-
-// safeNext — адрес для возврата после входа: только локальные пути,
-// чтобы login нельзя было использовать как open redirect.
-func safeNext(r *http.Request) string {
-	n := r.FormValue("next")
-	if n == "" || !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") {
-		return "/"
-	}
-	if len(n) > 512 {
-		return "/"
-	}
-	return n
-}
-
-// clientIP — IP для счётчика промахов (за прокси доверяем X-Forwarded-For
-// только если он есть; иначе RemoteAddr).
-func clientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		if host, _, err := net.SplitHostPort(strings.TrimSpace(strings.Split(xf, ",")[0])); err == nil {
-			return host
-		}
-		return strings.TrimSpace(strings.Split(xf, ",")[0])
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 func logMW(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -274,22 +180,29 @@ func logMW(next http.Handler) http.Handler {
 
 // flashText — коды flash-сообщений (?m=...).
 var flashText = map[string]string{
-	"backfill":     "История дозаполнена.",
-	"snapshot":     "Снапшот условий записан.",
-	"notify":       "Настройки дайджеста сохранены.",
-	"notify_off":   "Дайджест выключен.",
-	"deleted":      "Пользователь удалён.",
-	"token":        "API-токен перевыпущен.",
-	"snapshot_all": "Проход снапшотера выполнен.",
-	"prune":        "Устаревшие снапшоты удалены.",
+	"backfill":       "История дозаполнена.",
+	"snapshot":       "Снапшот условий записан.",
+	"notify":         "Настройки дайджеста сохранены.",
+	"notify_off":     "Дайджест выключен.",
+	"deleted":        "Пользователь удалён.",
+	"token":          "API-токен перевыпущен.",
+	"snapshot_all":   "Проход снапшотера выполнен.",
+	"prune":          "Устаревшие снапшоты удалены.",
+	"user_created":   "Пользователь создан.",
+	"profile_saved":  "Профиль сохранён.",
+	"password_set":   "Пароль установлен.",
+	"rating_saved":   "Оценка сохранена.",
+	"rating_deleted": "Оценка удалена.",
+	"oauth_unlinked": "OAuth-провайдер отвязан.",
+	"user_updated":   "Пользователь обновлён.",
 }
 
 func baseOf(r *http.Request) PageBase {
 	q := r.URL.Query()
 	if ft := q.Get("ft"); ft != "" {
-		return PageBase{Flash: ft}
+		return PageBase{Flash: ft, Nav: navOf(r)}
 	}
-	pb := PageBase{Flash: flashText[q.Get("m")], FlashErr: q.Get("e")}
+	pb := PageBase{Flash: flashText[q.Get("m")], FlashErr: q.Get("e"), Nav: navOf(r)}
 	if pb.Flash == "" && q.Get("m") != "" {
 		pb.Flash = "Готово."
 	}
@@ -322,11 +235,18 @@ func redirect(w http.ResponseWriter, r *http.Request, back, msg, errText string,
 			v.Add(k, val)
 		}
 	}
+	// redirect — 303 на back с flash-параметрами (m/e/extra). Фрагмент в back
+	// ("/users/1#panel-access") сохраняется в конце URL, query — до него.
+	path, frag, _ := strings.Cut(back, "#")
 	sep := "?"
-	if back != "" && strings.Contains(back, "?") {
+	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	http.Redirect(w, r, back+sep+v.Encode(), http.StatusSeeOther)
+	target := path + sep + v.Encode()
+	if frag != "" {
+		target += "#" + frag
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -368,262 +288,4 @@ func sparkPoints(values []int, w, h int) string {
 		parts = append(parts, fmt.Sprintf("%.1f,%.1f", p.x, p.y))
 	}
 	return strings.Join(parts, " ")
-}
-
-// ---------- Дашборд ----------
-
-type dashboardData struct {
-	PageBase
-	Stats      api.Stats
-	StatsOK    bool
-	M          *api.Metrics
-	MetricsErr string
-}
-
-func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	data := dashboardData{PageBase: PageBase{Title: "Дашборд"}}
-	if st, err := s.cli.Stats(r.Context()); err == nil {
-		data.Stats, data.StatsOK = st, true
-	} else {
-		data.FlashErr = "Бэкенд недоступен: " + err.Error()
-	}
-	if txt, err := s.cli.MetricsText(r.Context()); err == nil {
-		data.M = api.ParseMetrics(txt)
-	} else {
-		data.MetricsErr = err.Error()
-	}
-	s.render(w, "dashboard", data)
-}
-
-// ---------- Пользователи ----------
-
-type usersData struct {
-	PageBase
-	Items []api.UserStat
-}
-
-func (s *Server) users(w http.ResponseWriter, r *http.Request) {
-	data := usersData{PageBase: baseOf(r)}
-	data.Title = "Пользователи"
-	ul, err := s.cli.Users(r.Context())
-	if err != nil {
-		data.FlashErr = "Не удалось получить список: " + err.Error()
-	}
-	data.Items = ul.Items
-	s.render(w, "users", data)
-}
-
-// ---------- Карточка пользователя ----------
-
-type userData struct {
-	PageBase
-	U       api.UserStat
-	C       *api.Conditions
-	R       api.Ratings
-	F       *api.ForecastResp
-	Hist    []histScore
-	Spark   string
-	HasCond bool
-}
-
-func (s *Server) user(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	data := userData{PageBase: baseOf(r)}
-	data.Title = fmt.Sprintf("Пользователь #%d", id)
-	if q := r.URL.Query(); q.Get("t") != "" {
-		data.NewToken = q.Get("t")
-	}
-	u, err := s.cli.User(r.Context(), id)
-	if err != nil {
-		data.FlashErr = "Пользователь недоступен: " + err.Error()
-		data.U.ID = id
-		s.render(w, "user", data)
-		return
-	}
-	data.U = u
-
-	// Условия, оценки, прогноз, история — последовательно; снапшот
-	// уже греет кэш бэкенда, всё живое уложится в секунды.
-	if c, err := s.cli.Conditions(r.Context(), id); err == nil {
-		data.C, data.HasCond = c, true
-	} else {
-		data.FlashErr += "Условия: " + err.Error() + " "
-	}
-	if rr, err := s.cli.Ratings(r.Context(), id, 30); err == nil {
-		data.R = rr
-		values := make([]int, 0, len(rr.Items))
-		for i := len(rr.Items) - 1; i >= 0; i-- { // старые слева
-			values = append(values, rr.Items[i].Value)
-		}
-		data.Spark = sparkPoints(values, 220, 44)
-	}
-	if f, err := s.cli.Forecast(r.Context(), id); err == nil {
-		data.F = f
-	} else {
-		data.FlashErr += "Прогноз: " + err.Error() + " "
-	}
-	if h, err := s.cli.History(r.Context(), id, 30); err == nil {
-		for _, it := range h.Items {
-			hs := histScore{ObservedAt: it.ObservedAt}
-			var so scoreOnly
-			if json.Unmarshal(it.Conditions, &so) == nil && so.DayIndex != nil {
-				sc := so.DayIndex.Score
-				hs.Score = &sc
-			}
-			data.Hist = append(data.Hist, hs)
-		}
-	}
-	s.render(w, "user", data)
-}
-
-// userBackfill — POST: дозаполнение истории.
-func (s *Server) userBackfill(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	days, err := strconv.Atoi(r.PostFormValue("days"))
-	if err != nil || days < 1 {
-		days = 30
-	}
-	back := fmt.Sprintf("/users/%d", id)
-	br, err := s.cli.Backfill(r.Context(), id, days)
-	if err != nil {
-		redirect(w, r, back, "", err.Error(), nil)
-		return
-	}
-	redirect(w, r, back, "backfill", "", url.Values{"ft": {fmt.Sprintf("Дозаполнено дней: %d из %d.", br.Written, br.Days)}})
-}
-
-// userSnapshot — POST: принудительный снапшот.
-func (s *Server) userSnapshot(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	back := fmt.Sprintf("/users/%d", id)
-	if _, err := s.cli.SnapshotUser(r.Context(), id); err != nil {
-		redirect(w, r, back, "", err.Error(), nil)
-		return
-	}
-	redirect(w, r, back, "snapshot", "", nil)
-}
-
-// userNotify — POST: час дайджеста и/или вебхук (пусто = выключить).
-func (s *Server) userNotify(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	back := fmt.Sprintf("/users/%d", id)
-	in := api.NotifyInput{}
-	msg := "notify"
-	if v := strings.TrimSpace(r.PostFormValue("hour")); v != "" {
-		hour, err := strconv.Atoi(v)
-		if err != nil || hour < 0 || hour > 23 {
-			redirect(w, r, back, "", "hour должен быть 0–23 или пустым", nil)
-			return
-		}
-		in.Hour = &hour
-	}
-	if v := strings.TrimSpace(r.PostFormValue("webhook_url")); v != "" {
-		in.WebhookURL = &v
-	}
-	if _, err := s.cli.SetNotify(r.Context(), id, in); err != nil {
-		redirect(w, r, back, "", err.Error(), nil)
-		return
-	}
-	if in.Hour == nil && in.WebhookURL == nil {
-		msg = "notify_off"
-	}
-	redirect(w, r, back, msg, "", nil)
-}
-
-// userResetToken — POST: перевыпуск токена; новый показываем один раз.
-func (s *Server) userResetToken(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	back := fmt.Sprintf("/users/%d", id)
-	tr, err := s.cli.ResetToken(r.Context(), id)
-	if err != nil {
-		redirect(w, r, back, "", err.Error(), nil)
-		return
-	}
-	redirect(w, r, back, "token", "", url.Values{"t": {tr.APIToken}})
-}
-
-// userDelete — POST: удаление с каскадом.
-func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	if err := s.cli.DeleteUser(r.Context(), id); err != nil {
-		redirect(w, r, fmt.Sprintf("/users/%d", id), "", err.Error(), nil)
-		return
-	}
-	redirect(w, r, "/users", "deleted", "", nil)
-}
-
-// ---------- Система ----------
-
-type systemData struct {
-	PageBase
-	M          *api.Metrics
-	MetricsErr string
-}
-
-func (s *Server) system(w http.ResponseWriter, r *http.Request) {
-	data := systemData{PageBase: baseOf(r)}
-	data.Title = "Система"
-	if txt, err := s.cli.MetricsText(r.Context()); err == nil {
-		data.M = api.ParseMetrics(txt)
-	} else {
-		data.MetricsErr = err.Error()
-	}
-	s.render(w, "system", data)
-}
-
-func (s *Server) sysSnapshot(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-	defer cancel()
-	written, err := s.cli.SnapshotAll(ctx)
-	if err != nil {
-		redirect(w, r, "/system", "", err.Error(), nil)
-		return
-	}
-	redirect(w, r, "/system", "snapshot_all", "", url.Values{"ft": {fmt.Sprintf("Записано снапшотов: %d.", written)}})
-}
-
-func (s *Server) sysPrune(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	days, err := strconv.Atoi(r.PostFormValue("days"))
-	if err != nil || days < 1 || days > 3650 {
-		redirect(w, r, "/system", "", "days должен быть 1–3650", nil)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-	defer cancel()
-	pruned, err := s.cli.Prune(ctx, days)
-	if err != nil {
-		redirect(w, r, "/system", "", err.Error(), nil)
-		return
-	}
-	redirect(w, r, "/system", "prune", "", url.Values{"ft": {fmt.Sprintf("Удалено снапшотов: %d (окно %d дн.).", pruned, days)}})
 }

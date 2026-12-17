@@ -46,6 +46,9 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("X-Admin-Token", c.Token)
+	// Интерфейс админки русскоязычный — просим бэкенд локализовать тексты ошибок
+	// (в т.ч. rate_limited) на русский.
+	req.Header.Set("Accept-Language", "ru")
 	resp, err := c.HC.Do(req)
 	if err != nil {
 		return err
@@ -84,20 +87,26 @@ type Stats struct {
 	LastObsAt    *time.Time `json:"last_observation_at"`
 }
 
-// User — пользователь (api_token бэкенд скрывает).
+// User — пользователь (api_token бэкенд скрывает везде, кроме
+// создания/перевыпуска токена).
 type User struct {
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	Latitude   float64   `json:"latitude"`
-	Longitude  float64   `json:"longitude"`
-	Timezone   string    `json:"timezone"`
-	Locale     string    `json:"locale"`
-	BirthDate  *string   `json:"birth_date,omitempty"`
-	SunSign    string    `json:"sun_sign,omitempty"`
-	NotifyHour *int      `json:"notify_hour,omitempty"`
-	WebhookURL *string   `json:"webhook_url,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID             int64     `json:"id"`
+	Name           string    `json:"name"`
+	Email          *string   `json:"email,omitempty"`
+	Latitude       float64   `json:"latitude"`
+	Longitude      float64   `json:"longitude"`
+	Timezone       string    `json:"timezone"`
+	Locale         string    `json:"locale"`
+	LocationSet    bool      `json:"location_set"`
+	BirthDate      *string   `json:"birth_date,omitempty"`
+	SunSign        string    `json:"sun_sign,omitempty"`
+	NotifyHour     *int      `json:"notify_hour,omitempty"`
+	WebhookURL     *string   `json:"webhook_url,omitempty"`
+	HasPassword    bool      `json:"has_password"`
+	OAuthProviders []string  `json:"oauth_providers"`
+	APIToken       string    `json:"api_token,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // UserStat — User + агрегаты активности.
@@ -299,12 +308,13 @@ type Conditions struct {
 
 // Rating — самооценка 0–100 за местный день.
 type Rating struct {
-	ID      int64     `json:"id"`
-	UserID  int64     `json:"user_id"`
-	Value   int       `json:"value"`
-	Note    string    `json:"note,omitempty"`
-	RatedAt time.Time `json:"rated_at"`
-	RatedOn string    `json:"rated_on"`
+	ID       int64     `json:"id"`
+	UserID   int64     `json:"user_id"`
+	Value    int       `json:"value"`
+	Note     string    `json:"note,omitempty"`
+	RatedAt  time.Time `json:"rated_at"`
+	RatedOn  string    `json:"rated_on"`
+	RatedFor string    `json:"rated_for,omitempty"`
 }
 
 // Ratings — GET /api/v1/admin/users/{id}/ratings.

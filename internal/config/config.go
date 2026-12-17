@@ -2,7 +2,9 @@
 //
 // PSP_ADMIN_ADDR     — адрес, на котором слушает админка (по умолчанию :8081)
 // PSP_API_URL        — базовый URL бэкенда (по умолчанию https://psp.fq3.ru;
-//                       для локального backend — http://localhost:8080)
+//
+//	для локального backend — http://localhost:8080)
+//
 // PSP_ADMIN_TOKEN    — токен админ-API бэкенда (обязателен)
 // PSP_ADMIN_PASSWORD — пароль входа в панель; если пуст, используется
 //

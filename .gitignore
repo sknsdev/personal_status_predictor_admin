@@ -6,3 +6,6 @@ bin/
 .idea/
 .vscode/
 admin_password.txt
+.qa/
+qa-output/
+admin-server.log

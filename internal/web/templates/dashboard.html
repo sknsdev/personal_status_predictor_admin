@@ -1,65 +1,303 @@
 {{define "content"}}
-<h1>Дашборд</h1>
-
-<section class="cards">
-  <div class="card"><div class="num">{{if .StatsOK}}{{.Stats.Users}}{{else}}—{{end}}</div><div class="lbl">Пользователей</div></div>
-  <div class="card"><div class="num">{{if .StatsOK}}{{.Stats.Observations}}{{else}}—{{end}}</div><div class="lbl">Снапшотов условий</div></div>
-  <div class="card"><div class="num">{{if .StatsOK}}{{.Stats.Ratings}}{{else}}—{{end}}</div><div class="lbl">Оценок самочувствия</div></div>
-  <div class="card"><div class="num">{{dtp .Stats.LastObsAt}}</div><div class="lbl">Последний снапшот</div></div>
-</section>
-
-{{if .M}}
-<section class="grid2">
-  <div>
-    <h2>Внешние источники</h2>
-    <table>
-      <tr><th>Источник</th><th>OK</th><th>Ошибок</th></tr>
-      {{range .M.Sources}}
-      <tr><td>{{.Name}}</td><td>{{.OK}}</td><td{{if .Error}} class="bad"{{end}}>{{.Error}}</td></tr>
-      {{else}}
-      <tr><td colspan="3">нет данных</td></tr>
-      {{end}}
-    </table>
+{{/* Маркер отсутствия данных приходит из Go; в шаблоне не пишем тире буквально (F19). */}}
+{{$noData := printf "%c" 8212}}
+<header class="page-header">
+  <div class="page-header__main">
+    <div class="page-heading">
+      <h1 class="page-title">Дашборд</h1>
+    </div>
+    <p class="page-sub">Здоровье бэкенда, фоновые процессы и активность пользователей. Страница собирает свежие данные при каждом открытии; действия над пользователями выполняются в разделах «Пользователи» и «Система».</p>
+    <div class="meta-row">
+      <span>Обновлено {{dt .Now}}</span>
+      <span>Счётчики метрик: с момента запуска процесса</span>
+    </div>
   </div>
-  <div>
-    <h2>Кэши</h2>
-    <table>
-      <tr><th>Кэш</th><th>Попаданий</th><th>Промахов</th><th>Hit&nbsp;%</th></tr>
-      {{range .M.Caches}}
-      <tr><td>{{.Name}}</td><td>{{.Hit}}</td><td>{{.Miss}}</td><td>{{f1 .HitRate}}</td></tr>
-      {{else}}
-      <tr><td colspan="4">нет данных</td></tr>
-      {{end}}
-    </table>
+  <div class="page-actions">
+    <a class="btn" href="/">Обновить</a>
+    <a class="btn" href="/system">Система</a>
+    <a class="btn btn--primary" href="/users#create">Создать пользователя</a>
   </div>
-</section>
+</header>
 
-<section class="grid2">
-  <div>
-    <h2>Снапшотер</h2>
-    <p>Последний проход: <b>{{secs .M.SnapshotPass}}</b>, записано пользователей: <b>{{f0 .M.SnapshotUsers}}</b>.</p>
-    {{if .M.Digest}}
-    <h2>Дайджесты</h2>
-    <table>
-      <tr><th>Результат</th><th>Отправок</th></tr>
-      {{range .M.Digest}}<tr><td>{{.Result}}</td><td>{{.Count}}</td></tr>{{end}}
-    </table>
+<div class="row" role="group" aria-label="Состояние системы">
+  {{range .Health}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}
+  {{if .AllClear}}<span class="muted">замечаний нет</span>{{end}}
+</div>
+
+{{range .Alerts}}
+<p class="notice notice--{{.Tone}}">{{.Text}} <a href="{{.Link}}">{{.LinkText}}</a></p>
+{{end}}
+
+<div class="stats">
+  {{range .Cards}}
+  <div class="stat{{if .Tone}} stat--{{.Tone}}{{end}}">
+    <span class="stat__label">{{.Label}}</span>
+    <span class="stat__value">{{.Value}}</span>
+    {{if or .Badge .Meta}}
+    <span class="stat__meta">{{if .Badge}}<span class="{{.BadgeClass}}">{{.Badge}}</span> {{end}}{{.Meta}}</span>
     {{end}}
   </div>
-  <div>
-    <h2>Топ маршрутов</h2>
-    <table>
-      <tr><th>Маршрут</th><th>Запросов</th><th>Ср. время</th></tr>
-      {{$show := 8}}
-      {{range $i, $rt := .M.Routes}}
-      {{if lt $i $show}}
-      <tr><td><code>{{$rt.Route}}</code></td><td>{{$rt.Count}}</td><td>{{secs $rt.AvgSec}}</td></tr>
+  {{end}}
+</div>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="activity-title">
+    <div class="panel__head">
+      <div>
+        <h2 class="panel__title" id="activity-title">Активность пользователей</h2>
+        <p class="panel__sub">{{.RecentSub}}</p>
+      </div>
+      <a class="btn btn--sm" href="/users">Все пользователи</a>
+    </div>
+    <div class="stack">
+      <form class="form-row" method="get" action="/users" role="search">
+        <div class="field">
+          <label class="field__label" for="dash-q">Найти пользователя</label>
+          <input class="input" id="dash-q" type="search" name="q" placeholder="Имя, email или ID" autocomplete="off">
+        </div>
+        <button class="btn" type="submit">Найти</button>
+      </form>
+      {{if .UsersErr}}
+      <p class="notice notice--bad">Список пользователей недоступен: {{.UsersErr}}</p>
+      {{else if .Recent}}
+      <div class="table-wrap" role="region" aria-label="Последние активные пользователи" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Пользователь</th>
+              <th scope="col">Наблюдение</th>
+              <th scope="col">Оценка</th>
+              <th scope="col" class="num">Оценок</th>
+              <th scope="col">Статус</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Recent}}
+            <tr>
+              <td><a href="/users/{{.ID}}">{{.Name}}</a><br><span class="muted">id {{.ID}}</span></td>
+              <td>{{if ne .LastObsAbs $noData}}{{.LastObsAgo}}<br><span class="muted">{{.LastObsAbs}}</span>{{else}}<span class="muted">нет данных</span>{{end}}</td>
+              <td>{{if ne .LastRatingAbs $noData}}{{.LastRatingAgo}}<br><span class="muted">{{.LastRatingAbs}}</span>{{else}}<span class="muted">нет оценок</span>{{end}}</td>
+              <td class="num">{{.RatingsCount}}</td>
+              <td><span class="{{.StatusBadgeClass}}">{{.StatusLabel}}</span></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <div class="empty-state">
+        <p class="empty-state__title">Пользователей пока нет</p>
+        <p class="empty-state__text">Создайте первого пользователя: он появится в списке, а здесь появятся его активность и свежесть наблюдений.</p>
+        <a class="btn btn--sm" href="/users#create">Создать пользователя</a>
+      </div>
       {{end}}
+    </div>
+    {{if and (not .UsersErr) .Recent}}
+    <div class="panel__foot">
+      {{if .RecentNote}}{{.RecentNote}}. {{end}}Активность за 24 ч: {{.Active24h}} из {{.UsersCount}}. С оценками: {{.RatedUsers}}. Активность считается по последнему наблюдению и последней оценке.
+    </div>
+    {{end}}
+  </section>
+
+  <section class="panel" aria-labelledby="bg-title">
+    <div class="panel__head">
+      <div>
+        <h2 class="panel__title" id="bg-title">Фоновые процессы</h2>
+        <p class="panel__sub">Снапшотер условий, утренние дайджесты и свежесть данных.</p>
+      </div>
+      <a class="btn btn--sm" href="/system">Система</a>
+    </div>
+    {{if .M}}
+    <div class="stack">
+      <dl class="kv kv--ruled">
+        <dt>Последнее наблюдение</dt>
+        <dd>{{if ne .Fresh.Label "нет данных"}}<span class="{{.Fresh.BadgeClass}}">{{.Fresh.Label}}</span> {{.Fresh.Ago}}, {{.Fresh.Abs}}{{else}}<span class="badge">нет данных</span>{{end}}</dd>
+        <dt>Проход снапшотера</dt>
+        <dd>{{if gt .M.SnapshotPass 0.0}}{{secs .M.SnapshotPass}}, записано пользователей: {{f0 .M.SnapshotUsers}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+        <dt>Расписание</dt>
+        <dd>{{if .SnapshotSchedule}}{{.SnapshotSchedule}}{{else}}<span class="muted">недоступно без /api/v1/admin/info</span>{{end}}</dd>
+      </dl>
+      <div class="stack stack--sm">
+        <h3>Утренние дайджесты</h3>
+        {{if .Digest}}
+        <dl class="kv kv--ruled">
+          {{range .Digest}}
+          <dt>{{.Result}}</dt>
+          <dd><span class="{{.BadgeClass}}">{{.Count}}</span></dd>
+          {{end}}
+          <dt>Всего попыток</dt>
+          <dd>{{.DigestTotal}}{{if .DigestErrors}}, ошибок: {{.DigestErrors}}{{end}}</dd>
+        </dl>
+        {{else}}
+        <p class="muted">Дайджесты ещё не отправлялись: в метриках нет записей. Они уходят по расписанию пользователям с включённым часом дайджеста и webhook-адресом.</p>
+        {{end}}
+      </div>
+    </div>
+    <div class="panel__foot">Снапшот всех пользователей и очистка истории: <a href="/system">Перейти в раздел „Система“</a>.</div>
+    {{else}}
+    <p class="notice notice--bad">Метрики недоступны{{if .MetricsErr}}: {{.MetricsErr}}{{end}}. Состояние снапшотера, источников и кэшей не отображается.</p>
+    {{end}}
+  </section>
+</div>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="sources-title">
+    <div class="panel__head">
+      <div>
+        <h2 class="panel__title" id="sources-title">Внешние источники</h2>
+        <p class="panel__sub">Походы за погодой, астрономией и другими данными, от которых зависит прогноз.</p>
+      </div>
+      {{if .M}}{{if .Sources}}{{if .SourceErr}}<span class="badge badge--warn">ошибок: {{.SourceErr}}</span>{{else}}<span class="badge badge--ok">без ошибок</span>{{end}}{{end}}{{end}}
+    </div>
+    {{if .M}}
+      {{if .Sources}}
+      <div class="table-wrap" role="region" aria-label="Внешние источники" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Источник</th><th scope="col" class="num">Успешно</th><th scope="col" class="num">Ошибок</th><th scope="col">Статус</th></tr>
+          </thead>
+          <tbody>
+            {{range .Sources}}
+            <tr>
+              <td><code>{{.Name}}</code></td>
+              <td class="num">{{.OK}}</td>
+              <td class="num">{{.Errors}}</td>
+              <td><span class="{{.BadgeClass}}">{{.Status}}</span></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <div class="panel__foot">Всего успешных походов: {{.SourceOK}}, ошибок: {{.SourceErr}}. Счётчики накопительные, с момента запуска процесса. Разбор по источникам: <a href="/system">Перейти в раздел „Система“</a>.</div>
+      {{else}}
+      <div class="empty-state">
+        <p class="empty-state__title">Обращений к источникам ещё не было</p>
+        <p class="empty-state__text">Когда пользователи запросят условия, здесь появятся счётчики успешных походов и ошибок по каждому источнику.</p>
+      </div>
       {{end}}
-    </table>
-  </div>
-</section>
-{{else}}
-<p class="muted">Метрики недоступны: {{.MetricsErr}}</p>
-{{end}}
+    {{else}}
+    <p class="notice notice--bad">Метрики недоступны{{if .MetricsErr}}: {{.MetricsErr}}{{end}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" aria-labelledby="caches-title">
+    <div class="panel__head">
+      <div>
+        <h2 class="panel__title" id="caches-title">Кэши агрегатора</h2>
+        <p class="panel__sub">Попадания и промахи кэшей: чем выше доля попаданий, тем реже бэкенд ходит во внешние источники.</p>
+      </div>
+      {{if .M}}<span class="{{.CacheBadgeClass}}">{{.CacheBadge}}</span>{{end}}
+    </div>
+    {{if .M}}
+      {{if .Caches}}
+      <div class="table-wrap" role="region" aria-label="Кэши агрегатора" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Кэш</th><th scope="col" class="num">Попаданий</th><th scope="col" class="num">Промахов</th><th scope="col" class="num">Доля попаданий</th></tr>
+          </thead>
+          <tbody>
+            {{range .Caches}}
+            <tr>
+              <td><code>{{.Name}}</code></td>
+              <td class="num">{{.Hit}}</td>
+              <td class="num">{{.Miss}}</td>
+              <td class="num">{{f1 .HitRate}}%</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <div class="panel__foot">{{if .CacheLookups}}Общая доля попаданий: {{f1 .CacheHitRate}}% при {{.CacheLookups}} обращениях. {{else}}Обращений к кэшам ещё не было. {{end}}Низкая доля при большом числе обращений означает лишние походы во внешние источники.</div>
+      {{else}}
+      <div class="empty-state">
+        <p class="empty-state__title">Кэши ещё не использовались</p>
+        <p class="empty-state__text">В метриках нет обращений к кэшам: они появятся после первых запросов прогноза.</p>
+      </div>
+      {{end}}
+    {{else}}
+    <p class="notice notice--bad">Метрики недоступны{{if .MetricsErr}}: {{.MetricsErr}}{{end}}.</p>
+    {{end}}
+  </section>
+</div>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="routes-title">
+    <div class="panel__head">
+      <div>
+        <h2 class="panel__title" id="routes-title">Топ HTTP-маршрутов</h2>
+        <p class="panel__sub">Нагрузка на API по числу запросов с момента запуска процесса.</p>
+      </div>
+      {{if .RoutesTotal}}<span class="panel__meta">запросов: {{.RoutesTotal}}</span>{{end}}
+    </div>
+    {{if .M}}
+      {{if .TopRoutes}}
+      <div class="table-wrap" role="region" aria-label="Топ HTTP-маршрутов" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Маршрут</th><th scope="col" class="num">Запросов</th><th scope="col" class="num">Среднее время</th></tr>
+          </thead>
+          <tbody>
+            {{range .TopRoutes}}
+            <tr>
+              <td><code>{{.Route}}</code></td>
+              <td class="num">{{.Count}}</td>
+              <td class="num">{{secs .AvgSec}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{if .RoutesNote}}<p class="muted">{{.RoutesNote}}.</p>{{end}}
+      <div class="panel__foot">Полный список маршрутов и время ответа: <a href="/system">Перейти в раздел „Система“</a>.</div>
+      {{else}}
+      <div class="empty-state">
+        <p class="empty-state__title">HTTP-запросов к API ещё не было</p>
+        <p class="empty-state__text">Счётчики по маршрутам появятся после первых запросов к бэкенду.</p>
+      </div>
+      {{end}}
+    {{else}}
+    <p class="notice notice--bad">Метрики недоступны{{if .MetricsErr}}: {{.MetricsErr}}{{end}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" aria-labelledby="env-title">
+    <div class="panel__head">
+      <div>
+        <h2 class="panel__title" id="env-title">Окружение и процесс</h2>
+        <p class="panel__sub">Настройки бэкенда из /api/v1/admin/info и состояние Go-процесса из метрик.</p>
+      </div>
+      {{if not .InfoOK}}<span class="badge">конфигурация недоступна</span>{{end}}
+    </div>
+    <div class="stack">
+      {{if .InfoOK}}
+      <dl class="kv kv--ruled">
+        {{range .InfoRows}}
+        <dt>{{.Label}}</dt>
+        <dd>{{if .BadgeClass}}<span class="{{.BadgeClass}}">{{.Value}}</span>{{else}}{{.Value}}{{end}}</dd>
+        {{end}}
+      </dl>
+      {{else}}
+      <p class="{{.InfoNoticeClass}}">{{.InfoNote}}</p>
+      {{end}}
+      {{if .Runtime}}
+      <div class="stack stack--sm">
+        <h3>Процесс</h3>
+        <dl class="kv kv--ruled">
+          <dt>Go</dt>
+          <dd>{{if .Runtime.GoVersion}}{{.Runtime.GoVersion}}{{else}}версия неизвестна{{end}}{{if .Runtime.Uptime}}, uptime {{.Runtime.Uptime}}{{end}}</dd>
+          <dt>Горутины и GC</dt>
+          <dd>{{.Runtime.Goroutines}} горутин, сборок GC: {{.Runtime.GC}}</dd>
+          <dt>Память</dt>
+          <dd>heap {{f1 .Runtime.HeapMB}} МБ, sys {{f1 .Runtime.SysMB}} МБ, RSS {{f1 .Runtime.RSSMB}} МБ</dd>
+          <dt>CPU</dt>
+          <dd>{{f2 .Runtime.CPUSec}} с</dd>
+        </dl>
+      </div>
+      {{end}}
+    </div>
+    {{if or .InfoOK .Runtime}}
+    <div class="panel__foot">Конфигурация запрашивается при открытии страницы; состояние процесса берётся из стандартных go_* и process_* метрик Prometheus.</div>
+    {{end}}
+  </section>
+</div>
 {{end}}

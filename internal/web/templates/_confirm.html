@@ -1,0 +1,12 @@
+{{define "confirm"}}
+<dialog class="modal" id="psp-confirm" aria-labelledby="psp-confirm-title" aria-describedby="psp-confirm-text">
+  <form method="dialog" class="modal__form">
+    <h2 class="modal__title" id="psp-confirm-title">Подтвердите действие</h2>
+    <p class="modal__text" id="psp-confirm-text"></p>
+    <div class="modal__actions">
+      <button type="submit" value="cancel" class="btn" data-modal-cancel>Отмена</button>
+      <button type="submit" value="ok" class="btn btn--danger" data-modal-ok>Подтвердить</button>
+    </div>
+  </form>
+</dialog>
+{{end}}

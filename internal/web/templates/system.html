@@ -1,60 +1,382 @@
 {{define "content"}}
-<h1>Система</h1>
+<header class="page-header">
+  <div class="page-header__main">
+    <div class="page-heading">
+      <h1 class="page-title">Система</h1>
+      <span class="badge badge--{{if eq .Health.State "ok"}}ok{{else if eq .Health.State "bad"}}bad{{else}}warn{{end}}">{{.Health.Label}}</span>
+      {{if .StatsOK}}<span class="badge badge--info">пользователей: {{.Stats.Users}}</span>{{end}}
+    </div>
+    <p class="page-sub">Диагностика бэкенда: конфигурация и лимиты, внешние источники, кэши, снапшотер, HTTP-маршруты и runtime. Глобальные действия внизу страницы.</p>
+    <div class="meta-row">
+      <span>Страница собрана {{.Updated}}</span>
+      {{if .InfoOK}}<span>Данные бэкенда: {{.InfoAt}}</span>{{end}}
+      {{if .PublicURL}}<span>Публичный адрес: <a href="{{.PublicURL}}">{{.PublicURL}}</a></span>{{end}}
+    </div>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/system">Обновить</a>
+  </div>
+</header>
 
-<section class="grid2">
-  <div class="panel">
-    <h2>Обслуживание</h2>
-    <form method="post" action="/system/snapshot" class="inline">
-      <button>Снапшот всех пользователей</button>
-    </form>
-    <form method="post" action="/system/prune" class="inline">
-      <label>Retention: удалять снапшоты старше
-        <input type="number" name="days" value="365" min="1" max="3650" style="width:6em"> дней
-      </label>
-      <button>Очистить</button>
-    </form>
-    <p class="muted">Снапшоты без оценок в ±24 ч удаляются; с оценками остаются (это обучающие данные).
-    Проход снапшотера в фоне и так крутится каждые PSP_SNAPSHOT_POLL — кнопка форсирует его.</p>
-  </div>
-  <div class="panel">
-    <h2>Состояние</h2>
-    {{if .M}}
-    <p>Снапшотер: последний проход <b>{{secs .M.SnapshotPass}}</b>, записано <b>{{f0 .M.SnapshotUsers}}</b>.</p>
-    {{range .M.Digest}}<p>Дайджесты «{{.Result}}»: {{.Count}}</p>{{end}}
-    {{else}}
-    <p class="muted">Метрики недоступны: {{.MetricsErr}}</p>
-    {{end}}
-  </div>
-</section>
-
-{{if .M}}
-<section class="grid2">
-  <div>
-    <h2>Внешние источники</h2>
-    <table>
-      <tr><th>Источник</th><th>OK</th><th>Ошибок</th></tr>
-      {{range .M.Sources}}
-      <tr><td>{{.Name}}</td><td>{{.OK}}</td><td{{if .Error}} class="bad"{{end}}>{{.Error}}</td></tr>
-      {{end}}
-    </table>
-  </div>
-  <div>
-    <h2>Кэши</h2>
-    <table>
-      <tr><th>Кэш</th><th>Попаданий</th><th>Промахов</th><th>Hit&nbsp;%</th></tr>
-      {{range .M.Caches}}
-      <tr><td>{{.Name}}</td><td>{{.Hit}}</td><td>{{.Miss}}</td><td>{{f1 .HitRate}}</td></tr>
-      {{end}}
-    </table>
-  </div>
-</section>
-
-<h2>Маршруты</h2>
-<table class="wide">
-  <tr><th>Маршрут</th><th>Запросов</th><th>Ср. время</th></tr>
-  {{range .M.Routes}}
-  <tr><td><code>{{.Route}}</code></td><td>{{.Count}}</td><td>{{secs .AvgSec}}</td></tr>
-  {{end}}
-</table>
+{{if eq .Health.State "bad"}}
+<p class="notice notice--bad">{{.Health.Label}}: {{.Health.Detail}}</p>
 {{end}}
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat__label">Пользователи</span>
+    <span class="stat__value">{{if .StatsOK}}{{.Stats.Users}}{{else}}&minus;{{end}}</span>
+    <span class="stat__meta">{{if .StatsOK}}наблюдений {{.Stats.Observations}}, оценок {{.Stats.Ratings}}, последнее {{dtp .Stats.LastObsAt}}{{else}}статистика недоступна{{end}}</span>
+  </div>
+  <div class="stat{{if .HasSources}}{{if .SourceTot.Error}} stat--bad{{else}} stat--ok{{end}}{{end}}">
+    <span class="stat__label">Ошибки источников</span>
+    <span class="stat__value">{{if .HasSources}}{{.SourceTot.Error}}{{else}}&minus;{{end}}</span>
+    <span class="stat__meta">{{if .HasSources}}успех {{printf "%.1f" .SourceTot.SuccessPct}}% из {{.SourceTot.Total}} обращений{{else}}метрик источников нет{{end}}</span>
+  </div>
+  <div class="stat{{if .HasCaches}} stat--accent{{end}}">
+    <span class="stat__label">Кэш, hit rate</span>
+    <span class="stat__value">{{if .HasCaches}}{{printf "%.1f" .CacheTot.HitPct}}%{{else}}&minus;{{end}}</span>
+    <span class="stat__meta">{{if .HasCaches}}{{.CacheTot.Hit}} попаданий из {{.CacheTot.Total}} обращений{{else}}метрик кэшей нет{{end}}</span>
+  </div>
+  <div class="stat">
+    <span class="stat__label">Последний проход снапшотера</span>
+    <span class="stat__value">{{if .Snapshot.HasData}}{{.Snapshot.PassHuman}}{{else}}&minus;{{end}}</span>
+    <span class="stat__meta">{{if .HasMetrics}}пользователей в проходе: {{.Snapshot.UsersLastPass}}{{else}}метрик снапшотера нет{{end}}</span>
+  </div>
+  <div class="stat">
+    <span class="stat__label">Goroutines</span>
+    <span class="stat__value">{{if .Runtime.Available}}{{if .Runtime.Goroutines}}{{.Runtime.Goroutines}}{{else}}&minus;{{end}}{{else}}&minus;{{end}}</span>
+    <span class="stat__meta">{{if .Runtime.Available}}heap {{.Runtime.HeapAlloc}}, GC-циклов {{.Runtime.GCCount}}{{else}}runtime-метрик нет{{end}}</span>
+  </div>
+</div>
+
+<section class="panel" aria-labelledby="sys-info-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="sys-info-title">Системная информация</h2>
+      <p class="panel__sub">Окружение, включённые фичи и лимиты бэкенда из GET /api/v1/admin/info.</p>
+    </div>
+    {{if .InfoOK}}<span class="panel__meta">{{.InfoAt}}</span>{{end}}
+  </div>
+  {{if .InfoOK}}
+  <div class="grid2">
+    <div class="stack stack--sm">
+      <dl class="kv kv--ruled">
+        <dt>Публичный URL</dt>
+        <dd>{{if .PublicURL}}<a href="{{.PublicURL}}">{{.PublicURL}}</a>{{else}}<span class="muted">не задан</span>{{end}}</dd>
+        <dt>База данных</dt>
+        <dd>{{if .Info.DBOK}}<span class="badge badge--ok">БД: доступна</span>{{else}}<span class="badge badge--bad">БД: недоступна</span>{{end}}</dd>
+        <dt>OAuth-провайдеры</dt>
+        <dd>{{if .Info.OAuthEnabled}}{{range .Info.OAuthEnabled}}<span class="badge badge--ok">{{.}}</span> {{end}}{{else}}<span class="muted">не настроены</span>{{end}}</dd>
+        <dt>FIRMS (пожары)</dt>
+        <dd>{{if .Info.FirmsEnabled}}<span class="badge badge--ok">включён</span>{{else}}<span class="badge">выключен</span>{{end}}</dd>
+        <dt>OpenAQ (станции)</dt>
+        <dd>{{if .Info.OpenAQEnabled}}<span class="badge badge--ok">включён</span>{{else}}<span class="badge">выключен</span>{{end}}</dd>
+      </dl>
+    </div>
+    <div class="stack stack--sm">
+      <dl class="kv kv--ruled">
+        {{range .Limits}}
+        <dt>{{.Label}}</dt>
+        <dd>{{.Value}} <span class="muted">{{.Hint}}</span></dd>
+        {{end}}
+      </dl>
+    </div>
+  </div>
+  <div class="panel__foot">Лимиты взяты из конфигурации бэкенда на момент запроса. Если срок хранения равен нулю, автоматическая очистка снапшотов выключена.</div>
+  {{else}}
+  <p class="notice notice--warn">Не удалось получить информацию о конфигурации бэкенда: {{.InfoErr}}. Фичи и лимиты не показаны; остальные блоки страницы строятся по метрикам независимо. Проверьте, что бэкенд обновлён до версии с поддержкой конфигурации.</p>
+  {{end}}
+</section>
+
+<section class="panel" aria-labelledby="sys-sources-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="sys-sources-title">Источники</h2>
+      <p class="panel__sub">Обращения к внешним данным: psp_source_fetches_total по источнику и результату. Доля ошибок: Error / (OK + Error).</p>
+    </div>
+    {{if .HasSources}}<span class="panel__meta">{{len .Sources}} источников</span>{{end}}
+  </div>
+  {{if not .HasMetrics}}
+  <div class="empty-state">
+    <p class="empty-state__title">Метрики недоступны</p>
+    <p class="empty-state__text">Не удалось получить /metrics: {{.MetricsErr}}. Без них нельзя показать источники, кэши, снапшот, маршруты и runtime.</p>
+    <a class="btn btn--sm" href="/system">Повторить</a>
+  </div>
+  {{else if .HasSources}}
+  <div class="table-wrap" role="region" aria-label="Внешние источники" tabindex="0">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Источник</th>
+          <th scope="col">Состояние</th>
+          <th scope="col" class="num">OK</th>
+          <th scope="col" class="num">Ошибок</th>
+          <th scope="col" class="num">Всего</th>
+          <th scope="col" class="num">Доля ошибок</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Sources}}
+        <tr>
+          <td><code>{{.Name}}</code></td>
+          <td><span class="badge badge--{{if eq .State "ok"}}ok{{else if eq .State "bad"}}bad{{else}}warn{{end}}">{{.Status}}</span></td>
+          <td class="num">{{.OK}}</td>
+          <td class="num{{if .Error}} text-bad{{end}}">{{.Error}}</td>
+          <td class="num">{{.Total}}</td>
+          <td class="num">{{printf "%.1f" .ErrorPct}}%</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel__foot">
+    <div class="row row--between">
+      <span>Итого: OK {{.SourceTot.OK}}, ошибок {{.SourceTot.Error}} из {{.SourceTot.Total}}; успех {{printf "%.1f" .SourceTot.SuccessPct}}%. Сначала идут источники со сбоями, затем с ошибками, затем остальные.</span>
+      <span class="badge badge--{{if eq .SourceTot.State "ok"}}ok{{else if eq .SourceTot.State "bad"}}bad{{else}}warn{{end}}">{{.SourceTot.Status}}</span>
+    </div>
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <p class="empty-state__title">Обращений к источникам ещё не было</p>
+    <p class="empty-state__text">Метрики psp_source_fetches_total пусты: с момента запуска бэкенда фоновые задачи не обращались к внешним API.</p>
+    <a class="btn btn--sm" href="/system">Обновить</a>
+  </div>
+  {{end}}
+</section>
+
+<section class="panel" aria-labelledby="sys-cache-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="sys-cache-title">Кэш и снапшот</h2>
+      <p class="panel__sub">Попадания в кэши (psp_cache_lookups_total), последний проход снапшотера (psp_snapshot_*) и доставки дайджеста (psp_digest_sent_total).</p>
+    </div>
+  </div>
+  {{if not .HasMetrics}}
+  <div class="empty-state">
+    <p class="empty-state__title">Метрики недоступны</p>
+    <p class="empty-state__text">Не удалось получить /metrics: {{.MetricsErr}}. Кэш, снапшот и дайджест не показаны.</p>
+    <a class="btn btn--sm" href="/system">Повторить</a>
+  </div>
+  {{else}}
+  <div class="grid2">
+    <div class="stack stack--sm">
+      <h3>Кэш</h3>
+      {{if .HasCaches}}
+      <div class="bar-item">
+        <div class="bar-item__head"><span>Общий hit rate</span><span class="num">{{printf "%.1f" .CacheTot.HitPct}}%</span></div>
+        <div class="meter meter--ok"><span class="meter__fill" style="--value: {{printf "%.1f" .CacheTot.HitPct}}%"></span></div>
+      </div>
+      <div class="table-wrap" role="region" aria-label="Кэши" tabindex="0">
+        <table class="table table--compact">
+          <thead>
+            <tr>
+              <th scope="col">Кэш</th>
+              <th scope="col" class="num">Попаданий</th>
+              <th scope="col" class="num">Промахов</th>
+              <th scope="col" class="num">Hit rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Caches}}
+            <tr>
+              <td><code>{{.Name}}</code></td>
+              <td class="num">{{.Hit}}</td>
+              <td class="num">{{.Miss}}</td>
+              <td class="num">{{printf "%.1f" .HitPct}}%</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">Всего попаданий {{.CacheTot.Hit}}, промахов {{.CacheTot.Miss}} из {{.CacheTot.Total}} обращений. Размеры и лимиты кэшей бэкенд в /metrics не экспортирует: только попадания и промахи.</p>
+      {{else}}
+      <div class="empty-state">
+        <p class="empty-state__title">Кэши ещё не использовались</p>
+        <p class="empty-state__text">Метрики psp_cache_lookups_total пусты: с момента запуска бэкенда кэши не запрашивались.</p>
+      </div>
+      {{end}}
+    </div>
+    <div class="stack stack--sm">
+      <h3>Снапшот и дайджест</h3>
+      <dl class="kv kv--ruled">
+        <dt>Последний проход</dt>
+        <dd>{{if .Snapshot.HasData}}{{.Snapshot.PassHuman}}{{else}}<span class="muted">ещё не выполнялся</span>{{end}}</dd>
+        <dt>Пользователей в проходе</dt>
+        <dd>{{.Snapshot.UsersLastPass}}</dd>
+        <dt>Расписание снапшотера</dt>
+        <dd>{{if .InfoOK}}интервал {{if .SnapshotInterval}}{{.SnapshotInterval}}{{else}}&minus;{{end}}, проверка {{if .SnapshotPoll}}{{.SnapshotPoll}}{{else}}&minus;{{end}}, воркеров {{.Info.SnapshotWorkers}}{{else}}<span class="muted">параметры бэкенда недоступны</span>{{end}}</dd>
+        <dt>Дайджест: доставок</dt>
+        <dd>{{if .HasDigest}}{{.DigestTot}}{{if .DigestTot}} <span class="muted">(успешно {{.DigestOK}}, ошибок {{.DigestFail}})</span>{{else}} <span class="muted">пока не отправлялся</span>{{end}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+      </dl>
+      {{if .HasDigest}}
+      <div class="table-wrap" role="region" aria-label="Доставки дайджеста" tabindex="0">
+        <table class="table table--compact">
+          <thead>
+            <tr>
+              <th scope="col">Результат</th>
+              <th scope="col">Исход</th>
+              <th scope="col" class="num">Доставок</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Digest}}
+            <tr>
+              <td><code>{{.Result}}</code></td>
+              <td><span class="badge badge--{{if eq .State "ok"}}ok{{else}}bad{{end}}">{{.Label}}</span></td>
+              <td class="num">{{.Count}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <p class="muted">Метрик доставок дайджеста (psp_digest_sent_total) в /metrics нет: бэкенд их пока не экспортирует, доставки не отражены.</p>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+</section>
+
+<section class="panel" aria-labelledby="sys-routes-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="sys-routes-title">HTTP-маршруты</h2>
+      <p class="panel__sub">Запросы к API бэкенда по /metrics (psp_http_requests_total, psp_http_duration_seconds_*), включая служебные /healthz и /metrics. Сначала маршруты с 5xx, затем с 4xx, дальше по суммарному времени.</p>
+    </div>
+    {{if .HasRoutes}}<span class="panel__meta">{{len .Routes}} маршрутов</span>{{end}}
+  </div>
+  {{if not .HasMetrics}}
+  <div class="empty-state">
+    <p class="empty-state__title">Метрики недоступны</p>
+    <p class="empty-state__text">Не удалось получить /metrics: {{.MetricsErr}}. HTTP-маршруты не показаны.</p>
+    <a class="btn btn--sm" href="/system">Повторить</a>
+  </div>
+  {{else if .HasRoutes}}
+  <div class="table-wrap" role="region" aria-label="HTTP-маршруты" tabindex="0">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Маршрут</th>
+          <th scope="col">Состояние</th>
+          <th scope="col" class="num">Запросов</th>
+          <th scope="col" class="num">4xx</th>
+          <th scope="col" class="num">5xx</th>
+          <th scope="col" class="num">Доля ошибок</th>
+          <th scope="col" class="num">Среднее</th>
+          <th scope="col" class="num">Суммарно</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Routes}}
+        <tr>
+          <td><code>{{.Route}}</code></td>
+          <td><span class="badge badge--{{if eq .State "ok"}}ok{{else if eq .State "bad"}}bad{{else}}warn{{end}}">{{.Status}}</span></td>
+          <td class="num">{{.Count}}</td>
+          <td class="num{{if .ClientErrors}} text-warn{{end}}">{{.ClientErrors}}</td>
+          <td class="num{{if .ServerErrors}} text-bad{{end}}">{{.ServerErrors}}</td>
+          <td class="num">{{printf "%.1f" .ErrorPct}}%</td>
+          <td class="num">{{.AvgHuman}}</td>
+          <td class="num">{{.TotalHuman}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel__foot">
+    <div class="row row--between">
+      <span>Итого: {{.RouteTot.Count}} запросов, ошибок {{.RouteTot.Errors}} (4xx {{.RouteTot.ClientErrors}}, 5xx {{.RouteTot.ServerErrors}}); суммарное время {{.RouteTot.TotalHuman}}.</span>
+      <span class="badge badge--{{if eq .RouteTot.State "ok"}}ok{{else if eq .RouteTot.State "bad"}}bad{{else}}warn{{end}}">{{.RouteTot.Status}}</span>
+    </div>
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <p class="empty-state__title">HTTP-маршрутов пока нет</p>
+    <p class="empty-state__text">Метрики psp_http_requests_total пусты: с момента запуска бэкенда не зафиксировано ни одного запроса.</p>
+  </div>
+  {{end}}
+</section>
+
+<section class="panel" aria-labelledby="sys-runtime-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="sys-runtime-title">Runtime бэкенда</h2>
+      <p class="panel__sub">Go runtime и процесс: стандартные метрики go_* и process_* из /metrics. Аптайм считается от process_start_time_seconds.</p>
+    </div>
+    {{if .Runtime.GoVersion}}<span class="panel__meta">{{.Runtime.GoVersion}}</span>{{end}}
+  </div>
+  {{if not .HasMetrics}}
+  <div class="empty-state">
+    <p class="empty-state__title">Метрики недоступны</p>
+    <p class="empty-state__text">Не удалось получить /metrics: {{.MetricsErr}}. Runtime не показан.</p>
+    <a class="btn btn--sm" href="/system">Повторить</a>
+  </div>
+  {{else if .Runtime.Available}}
+  <dl class="kv kv--ruled">
+    <dt>Goroutines</dt>
+    <dd>{{if .Runtime.Goroutines}}{{.Runtime.Goroutines}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+    <dt>Heap alloc</dt>
+    <dd>{{if .Runtime.HeapAlloc}}{{.Runtime.HeapAlloc}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+    <dt>GC циклов</dt>
+    <dd>{{if .Runtime.GCCount}}{{.Runtime.GCCount}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+    <dt>Аптайм процесса</dt>
+    <dd>{{if .Runtime.Uptime}}{{.Runtime.Uptime}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+    <dt>Процесс запущен</dt>
+    <dd>{{if .Runtime.StartAt}}{{.Runtime.StartAt}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+    <dt>Go runtime</dt>
+    <dd>{{if .Runtime.GoVersion}}<code>{{.Runtime.GoVersion}}</code>{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+    {{range .Runtime.Details}}
+    <dt>{{.Label}}</dt>
+    <dd>{{.Value}}</dd>
+    {{end}}
+  </dl>
+  <div class="panel__foot">Накопленные с момента запуска процесса бэкенда значения; обновляются при каждом открытии или обновлении страницы.</div>
+  {{else}}
+  <div class="empty-state">
+    <p class="empty-state__title">Runtime-метрик нет</p>
+    <p class="empty-state__text">В /metrics не найдено семейств go_* и process_*: бэкенд не экспортирует runtime-показатели.</p>
+    <a class="btn btn--sm" href="/system">Повторить</a>
+  </div>
+  {{end}}
+</section>
+
+<section class="panel" aria-labelledby="sys-actions-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="sys-actions-title">Глобальные действия</h2>
+      <p class="panel__sub">Действуют на всех пользователей сразу и выполняются синхронно: страница вернётся с результатом после завершения запроса. Оба действия требуют подтверждения.</p>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="stack">
+      <h3>Принудительный проход снапшотера</h3>
+      <p>Сразу запускает проход по всем пользователям: условия дня и прогнозы пересчитываются и сохраняются в снапшоты. В фоне снапшотер и так работает по расписанию{{if .InfoOK}} (интервал {{if .SnapshotInterval}}{{.SnapshotInterval}}{{else}}&minus;{{end}}, проверка {{if .SnapshotPoll}}{{.SnapshotPoll}}{{else}}&minus;{{end}}){{end}}; кнопка нужна, чтобы не ждать очередного прохода.</p>
+      <p class="muted">Может идти долго{{if .StatsOK}} (в базе {{.Stats.Users}} пользователей){{end}}. Если запрос оборвётся по таймауту, часть снапшотов может быть уже записана, сверьтесь с показателями выше после обновления страницы.</p>
+      <form method="post" action="/system/snapshot" class="actions"
+            data-confirm="Принудительно запустить проход снапшотера по всем пользователям? Он может идти долго; страница вернётся после завершения."
+            data-confirm-title="Принудительный проход снапшотера" data-confirm-ok="Запустить" data-confirm-tone="primary"
+            onsubmit="if(!window.__pspJs)return confirm('Принудительно запустить проход снапшотера по всем пользователям?')">
+        <button class="btn btn--primary" type="submit">Запустить проход</button>
+      </form>
+    </div>
+    <div class="stack">
+      <h3>Очистка старых снапшотов</h3>
+      <p class="notice notice--warn">Очистка удаляет снапшоты условий старше выбранного окна, у которых нет оценок в пределах ±24 часов. Снапшоты с оценками остаются как обучающие данные. Действие необратимо.</p>
+      <form class="form form--narrow" method="post" action="/system/prune"
+            data-confirm="Удалить снапшоты старше выбранного окна без оценок? Действие необратимо; снапшоты с оценками останутся."
+            data-confirm-title="Очистка старых снапшотов" data-confirm-ok="Очистить" data-confirm-tone="danger"
+            onsubmit="if(!window.__pspJs)return confirm('Удалить снапшоты старше выбранного окна без оценок?')">
+        <div class="field">
+          <label class="field__label" for="prune-days">Окно, дней <span class="field__opt">от 1 до {{.PruneMax}}</span></label>
+          <input class="input input--num" id="prune-days" name="days" type="number" min="1" max="{{.PruneMax}}" value="{{.PruneDefault}}" required aria-describedby="prune-hint">
+          <p class="field__hint" id="prune-hint">{{.PruneHint}}</p>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn--danger" type="submit">Очистить старые снапшоты</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div class="panel__foot">Автоматическая очистка задаётся сроком хранения{{if .InfoOK}} (сейчас {{.Info.RetentionDays}} дн.){{else}} (параметры бэкенда недоступны){{end}}; ручная очистка ограничена тем же окном, если срок хранения ненулевой.</div>
+</section>
 {{end}}

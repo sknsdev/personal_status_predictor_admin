@@ -1,11 +1,46 @@
 {{define "content"}}
-<div class="login-card">
-  <h1>🛰 PSP Admin</h1>
-  <p class="login-sub">Панель управления предсказателем самочувствия.<br>Введите пароль администратора.</p>
-  <form method="post" action="/login" class="login-form">
-    <input type="hidden" name="next" value="{{.Next}}">
-    <input type="password" name="password" placeholder="Пароль" autofocus required autocomplete="current-password">
-    <button type="submit">Войти →</button>
-  </form>
-</div>
+<section class="login" aria-labelledby="login-title">
+  <div class="login__intro">
+    <h1 class="login__title" id="login-title">Журнал наблюдений</h1>
+    <p class="login__lead">Панель управления предсказателем самочувствия. Здесь видны пользователи, их оценки и то, как прогноз сходится с фактом.</p>
+    <h2 class="login__list-title">Что под наблюдением</h2>
+    <dl class="signal-list">
+      <div class="signal-list__row">
+        <dt>Погода</dt>
+        <dd>давление и тренд за 3 часа, влажность, ветер, УФ, световой день</dd>
+      </div>
+      <div class="signal-list__row">
+        <dt>Воздух</dt>
+        <dd>CAMS и живая станция OpenAQ, пыльца</dd>
+      </div>
+      <div class="signal-list__row">
+        <dt>Космос</dt>
+        <dd>геомагнитный индекс Kp и ИПГ</dd>
+      </div>
+      <div class="signal-list__row">
+        <dt>Земля</dt>
+        <dd>пожары FIRMS и сейсмика USGS</dd>
+      </div>
+      <div class="signal-list__row">
+        <dt>Сезон</dt>
+        <dd>норма месяца, относительно которой считается индекс дня</dd>
+      </div>
+    </dl>
+  </div>
+  <div class="login__panel">
+    <h2 class="login__panel-title">Вход в панель</h2>
+    <p class="login__panel-sub">Пароль администратора из переменной <code>PSP_ADMIN_PASSWORD</code>.</p>
+    <form class="form" method="post" action="/login">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <div class="field">
+        <label class="field__label" for="password">Пароль</label>
+        <input class="input" id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn--primary btn--block" type="submit">Войти</button>
+      </div>
+    </form>
+    <p class="login__note">После входа откроется дашборд. Сессия хранится в cookie <code>psp_admin</code>.</p>
+  </div>
+</section>
 {{end}}

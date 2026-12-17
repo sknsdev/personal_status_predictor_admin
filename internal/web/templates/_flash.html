@@ -1,0 +1,26 @@
+{{define "flash"}}
+{{if .Flash}}
+<div class="flash flash--ok" role="status" data-flash data-autohide="9000">
+  <p class="flash__text">{{.Flash}}</p>
+  <button type="button" class="flash__close" data-flash-close aria-label="Скрыть сообщение" hidden>×</button>
+</div>
+{{end}}
+{{if .FlashErr}}
+<div class="flash flash--err" role="alert" data-flash>
+  <p class="flash__text">{{.FlashErr}}</p>
+  <button type="button" class="flash__close" data-flash-close aria-label="Скрыть сообщение" hidden>×</button>
+</div>
+{{end}}
+{{if .NewToken}}
+<div class="flash flash--token" role="status" data-flash>
+  <div class="flash__body">
+    <p class="flash__text">Новый API-токен. Он показывается один раз, сохраните его сейчас.</p>
+    <div class="copy-field">
+      <code class="copy-value" id="new-token">{{.NewToken}}</code>
+      <button type="button" class="btn btn--sm" data-copy-target="#new-token" hidden>Скопировать</button>
+    </div>
+  </div>
+  <button type="button" class="flash__close" data-flash-close aria-label="Скрыть сообщение" hidden>×</button>
+</div>
+{{end}}
+{{end}}

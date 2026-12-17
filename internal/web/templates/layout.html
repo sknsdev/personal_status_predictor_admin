@@ -1,26 +1,21 @@
 {{define "layout.html"}}<!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} — PSP Admin</title>
-<link rel="stylesheet" href="/static/style.css">
+{{template "head" .}}
 </head>
 <body>
-<header>
-  <div class="brand">🛰 PSP <b>Admin</b></div>
-  <nav>
-    <a href="/">Дашборд</a>
-    <a href="/users">Пользователи</a>
-    <a href="/system">Система</a>
-    <form method="post" action="/logout" class="logout-form"><button type="submit" class="logout-btn" title="Выйти">⎋ Выйти</button></form>
-  </nav>
-</header>
-<main>
-{{if .Flash}}<div class="flash ok">{{.Flash}}</div>{{end}}
-{{if .FlashErr}}<div class="flash err">{{.FlashErr}}</div>{{end}}
-{{if .NewToken}}<div class="flash token">Новый API-токен: <code>{{.NewToken}}</code> — сохраните, показывается один раз.</div>{{end}}
-{{template "content" .}}
+<a class="skip-link" href="#main">К содержанию</a>
+{{template "nav" .}}
+<main class="site-main" id="main" tabindex="-1">
+  <div class="container">
+    {{template "flash" .}}
+    {{template "content" .}}
+  </div>
 </main>
+{{template "footer" .}}
+{{template "confirm" .}}
+<div class="visually-hidden" id="psp-live" role="status" aria-live="polite"></div>
+<script src="/static/app.js" defer></script>
 </body>
-</html>{{end}}
+</html>
+{{end}}

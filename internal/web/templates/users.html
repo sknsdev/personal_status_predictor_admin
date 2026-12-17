@@ -1,25 +1,225 @@
 {{define "content"}}
-<h1>Пользователи <span class="muted">({{len .Items}})</span></h1>
-<table class="wide">
-  <tr>
-    <th>ID</th><th>Имя</th><th>Точка</th><th>Таймзона</th><th>Язык</th><th>Знак</th>
-    <th>Дайджест</th><th>Оценок</th><th>Последний снапшот</th><th>Последняя оценка</th>
-  </tr>
-  {{range .Items}}
-  <tr>
-    <td><a href="/users/{{.ID}}">{{.ID}}</a></td>
-    <td><a href="/users/{{.ID}}">{{.Name}}</a></td>
-    <td>{{f2 .Latitude}}, {{f2 .Longitude}}</td>
-    <td>{{.Timezone}}</td>
-    <td>{{.Locale}}</td>
-    <td>{{if .SunSign}}{{.SunSign}}{{else}}—{{end}}</td>
-    <td>{{if .NotifyHour}}{{pint .NotifyHour}}{{if .WebhookURL}}<br><span class="muted">+ webhook</span>{{end}}{{else}}—{{end}}</td>
-    <td>{{.RatingsCount}}</td>
-    <td>{{dtp .LastObsAt}}</td>
-    <td>{{dtp .LastRatingAt}}</td>
-  </tr>
+<header class="page-header">
+  <div class="page-header__main">
+    <div class="page-heading">
+      <h1 class="page-title">Пользователи</h1>
+      {{if not .ListErr}}<span class="badge badge--info">Всего: {{.Total}}</span>{{end}}
+    </div>
+    <p class="page-sub">Кто получает прогноз и как с ним связаться: способы входа, локация, оценки и последняя активность. Поиск, фильтры и сортировка работают на сервере и сохраняются в адресе страницы.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--primary" href="#create">Создать пользователя</a>
+  </div>
+</header>
+
+{{if .ListErr}}
+<section class="panel" aria-labelledby="users-err-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="users-err-title">Список недоступен</h2>
+      <p class="panel__sub">Форма создания пользователя ниже остаётся доступной.</p>
+    </div>
+  </div>
+  <p class="notice notice--bad" role="alert">{{.ListErr}}</p>
+  <div class="panel__foot">
+    <a class="btn btn--sm" href="/users">Повторить</a>
+  </div>
+</section>
+{{else}}
+<section class="panel" aria-label="Поиск, фильтр и сортировка">
+  <form class="form-row" method="get" action="/users" role="search">
+    <input type="hidden" name="filter" value="{{.Filter}}">
+    <div class="field">
+      <label class="field__label" for="users-q">Поиск</label>
+      <input class="input" id="users-q" type="search" name="q" value="{{.Q}}" placeholder="Имя, email или ID" autocomplete="off">
+    </div>
+    <div class="field">
+      <label class="field__label" for="users-sort">Сортировка</label>
+      <select class="select" id="users-sort" name="sort" data-autosubmit>
+        {{range .SortOptions}}<option value="{{.Key}}"{{if .Active}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="users-dir">Порядок</label>
+      <select class="select" id="users-dir" name="dir" data-autosubmit>
+        {{range .DirOptions}}<option value="{{.Key}}"{{if .Active}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <button class="btn" type="submit">Найти</button>
+    {{if .HasQuery}}<a class="btn btn--ghost" href="/users">Сбросить</a>{{end}}
+  </form>
+  <nav class="chips" aria-label="Фильтр пользователей">
+    {{range .Filters}}
+    <a class="chip" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}} <span class="chip__count">{{.Count}}</span></a>
+    {{end}}
+  </nav>
+</section>
+
+<div class="meta-row">
+  <span>Показано: <span class="num">{{len .Items}}</span> из <span class="num">{{.Total}}</span></span>
+  {{if .Q}}<span>поиск: «{{.Q}}»</span>{{end}}
+  {{if ne .Filter "all"}}<span>фильтр: {{.ActiveFilterLabel}}</span>{{end}}
+  {{if or (ne .Sort "id") .Dir}}<span>сортировка: {{.ActiveSortLabel}}{{if eq .Dir "asc"}} по возрастанию{{else if eq .Dir "desc"}} по убыванию{{end}}</span>{{end}}
+</div>
+
+{{if .Items}}
+<div class="table-wrap" role="region" aria-label="Пользователи" tabindex="0">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col" class="num"{{with index .SortLinks "id"}}{{if .Active}} aria-sort="{{.AriaSort}}"{{end}}{{end}}>
+          {{with index .SortLinks "id"}}<a class="sort-link" href="{{.URL}}" title="{{.Title}}">ID{{if .Active}}<span class="sort-ind" aria-hidden="true">{{.Indicator}}</span>{{end}}</a>{{end}}
+        </th>
+        <th scope="col"{{with index .SortLinks "name"}}{{if .Active}} aria-sort="{{.AriaSort}}"{{end}}{{end}}>
+          {{with index .SortLinks "name"}}<a class="sort-link" href="{{.URL}}" title="{{.Title}}">Пользователь{{if .Active}}<span class="sort-ind" aria-hidden="true">{{.Indicator}}</span>{{end}}</a>{{end}}
+        </th>
+        <th scope="col">Email</th>
+        <th scope="col">Локаль</th>
+        <th scope="col">Локация</th>
+        <th scope="col">Вход</th>
+        <th scope="col" class="num"{{with index .SortLinks "ratings"}}{{if .Active}} aria-sort="{{.AriaSort}}"{{end}}{{end}}>
+          {{with index .SortLinks "ratings"}}<a class="sort-link" href="{{.URL}}" title="{{.Title}}">Оценки{{if .Active}}<span class="sort-ind" aria-hidden="true">{{.Indicator}}</span>{{end}}</a>{{end}}
+        </th>
+        <th scope="col"{{with index .SortLinks "last_activity"}}{{if .Active}} aria-sort="{{.AriaSort}}"{{end}}{{end}}>
+          {{with index .SortLinks "last_activity"}}<a class="sort-link" href="{{.URL}}" title="{{.Title}}">Активность{{if .Active}}<span class="sort-ind" aria-hidden="true">{{.Indicator}}</span>{{end}}</a>{{end}}
+        </th>
+        <th scope="col">Действия</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Items}}
+      <tr>
+        <td class="num"><a href="/users/{{.ID}}">#{{.ID}}</a></td>
+        <td>
+          <a href="/users/{{.ID}}">{{.Name}}</a>
+          {{if or .SunSign .NotifyHour}}
+          {{$tz := .Timezone}}
+          <div class="meta-row">
+            {{with .SunSign}}<span>{{.}}</span>{{end}}
+            {{with .NotifyHour}}<span>дайджест в {{pint .}} по поясу {{if $tz}}{{$tz}}{{else}}UTC{{end}}</span>{{end}}
+          </div>
+          {{end}}
+        </td>
+        <td>{{with .Email}}<a href="mailto:{{.}}">{{.}}</a>{{else}}<span class="muted">не указан</span>{{end}}</td>
+        <td><code>{{.Locale}}</code></td>
+        <td>
+          {{if .LocationSet}}
+          <span class="num">{{f2 .Latitude}}, {{f2 .Longitude}}</span>
+          {{if .Timezone}}<div class="muted">{{.Timezone}}</div>{{end}}
+          {{else}}
+          <span class="badge badge--warn">не задана</span>
+          {{if .Timezone}}<div class="muted">{{.Timezone}}</div>{{end}}
+          {{end}}
+        </td>
+        <td>
+          <div class="row">
+            {{if .HasPassword}}<span class="badge badge--ok">Пароль</span>{{end}}
+            {{range .OAuthProviders}}<span class="badge badge--info" title="Вход через OAuth">{{.}}</span>{{end}}
+            {{if not (or .HasPassword .OAuthProviders)}}<span class="badge" title="Нет пароля и OAuth: вход только по API-токену">Только токен</span>{{end}}
+          </div>
+        </td>
+        <td class="num">{{.RatingsCount}}</td>
+        <td>
+          {{if .LastActivity}}
+          <div class="nowrap">{{dtp .LastActivity}}</div>
+          {{if or .LastObsAt .LastRatingAt}}
+          <div class="meta muted">
+            {{if .LastObsAt}}<div>набл. {{dtp .LastObsAt}}</div>{{end}}
+            {{if .LastRatingAt}}<div>оценка {{dtp .LastRatingAt}}</div>{{end}}
+          </div>
+          {{end}}
+          {{else}}
+          <span class="muted">нет данных</span>
+          {{end}}
+        </td>
+        <td>
+          <div class="actions">
+            <form method="post" action="/users/{{.ID}}/snapshot">
+              <button class="btn btn--sm" type="submit" title="Снять снапшот профиля пользователя «{{.Name}}»">Снимок</button>
+            </form>
+            <form method="post" action="/users/{{.ID}}/delete"
+                  data-confirm="Удалить пользователя «{{.Name}}» (id {{.ID}})? Оценки, история и токен будут удалены безвозвратно."
+                  data-confirm-title="Удалить пользователя" data-confirm-ok="Удалить" data-confirm-tone="danger"
+                  onsubmit="if(!window.__pspJs)return confirm('Удалить пользователя «{{.Name}}»? Это действие необратимо.')">
+              <button class="btn btn--sm btn--danger-ghost" type="submit">Удалить</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<div class="empty-state">
+  {{if .HasQuery}}
+  <p class="empty-state__title">Ничего не найдено</p>
+  <p class="empty-state__text">По запросу{{if .Q}} «{{.Q}}»{{end}}{{if ne .Filter "all"}} и фильтру «{{.ActiveFilterLabel}}»{{end}} пользователей нет. Измените запрос или сбросьте условия.</p>
+  <a class="btn btn--sm" href="{{.ResetURL}}">Сбросить поиск и фильтры</a>
   {{else}}
-  <tr><td colspan="10" class="muted">пользователей нет</td></tr>
+  <p class="empty-state__title">Пользователей пока нет</p>
+  <p class="empty-state__text">Создайте первого пользователя в форме ниже: после создания откроется его карточка с API-токеном.</p>
+  <a class="btn btn--sm" href="#create">Создать пользователя</a>
   {{end}}
-</table>
+</div>
+{{end}}
+{{end}}
+
+<section class="panel" id="create" aria-labelledby="create-title">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title" id="create-title">Создать пользователя</h2>
+      <p class="panel__sub">Имя обязательно. Email и пароль задаются только парой (либо оба, либо ни одного). Координаты тоже только парой: без них локация не задаётся. После создания откроется карточка, где API-токен показывается один раз.</p>
+    </div>
+  </div>
+
+  {{if .FormErr}}<p class="notice notice--bad" id="create-err" role="alert">{{.FormErr}}</p>{{end}}
+
+  <form class="form" method="post" action="/users" autocomplete="off">
+    <div class="form-grid">
+      <div class="field">
+        <label class="field__label" for="cu-name">Имя <span class="field__opt">обязательно</span></label>
+        <input class="input" id="cu-name" type="text" name="name" value="{{.Form.Name}}" required autocomplete="off" placeholder="Например, Анна"{{if eq .FormErrField "name"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-name-hint"{{end}}>
+        <p class="field__hint" id="cu-name-hint">Отображается в списке и на карточке.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cu-email">Email</label>
+        <input class="input" id="cu-email" type="email" name="email" value="{{.Form.Email}}" autocomplete="off" placeholder="anna@example.com"{{if eq .FormErrField "email"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-email-hint"{{end}}>
+        <p class="field__hint" id="cu-email-hint">Необязательно. Если указан, нужен и пароль: вход по email без пароля невозможен.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cu-password">Пароль</label>
+        <input class="input" id="cu-password" type="password" name="password" autocomplete="new-password" placeholder="Не короче 8 байт"{{if eq .FormErrField "password"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-password-hint"{{end}}>
+        <p class="field__hint" id="cu-password-hint">Необязательно, но только вместе с email. От 8 до 72 байт UTF-8: например, 8 латинских или 4 кириллических символа; надёжнее сгенерировать и передать пользователю отдельно.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cu-locale">Локаль</label>
+        <select class="select" id="cu-locale" name="locale"{{if eq .FormErrField "locale"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-locale-hint"{{end}}>
+          {{range .Locales}}<option value="{{.Key}}"{{if .Active}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+        <p class="field__hint" id="cu-locale-hint">Язык интерфейса и писем пользователя.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cu-latitude">Широта</label>
+        <input class="input input--num" id="cu-latitude" type="number" name="latitude" value="{{.Form.Latitude}}" step="any" min="-90" max="90" inputmode="decimal" placeholder="55.75"{{if eq .FormErrField "coords"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-coords-hint"{{end}}>
+        <p class="field__hint" id="cu-coords-hint">Только вместе с долготой. Диапазон: −90…90.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cu-longitude">Долгота</label>
+        <input class="input input--num" id="cu-longitude" type="number" name="longitude" value="{{.Form.Longitude}}" step="any" min="-180" max="180" inputmode="decimal" placeholder="37.62"{{if eq .FormErrField "coords"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-longitude-hint"{{end}}>
+        <p class="field__hint" id="cu-longitude-hint">Только вместе с широтой. Диапазон: −180…180.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cu-birth">Дата рождения</label>
+        <input class="input" id="cu-birth" type="date" name="birth_date" value="{{.Form.BirthDate}}"{{if eq .FormErrField "birth_date"}} aria-invalid="true" aria-describedby="create-err"{{else}} aria-describedby="cu-birth-hint"{{end}}>
+        <p class="field__hint" id="cu-birth-hint">Необязательно; по дате считается знак Солнца (sun sign).</p>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn--primary" type="submit">Создать пользователя</button>
+      <a class="btn btn--ghost" href="/users#create">Очистить</a>
+    </div>
+  </form>
+  <div class="panel__foot">После создания откроется карточка пользователя; API-токен показывается один раз, сохраните его.</div>
+</section>
 {{end}}

@@ -1,254 +1,738 @@
 {{define "content"}}
-<h1>{{.U.Name}} <span class="muted">#{{.U.ID}}</span></h1>
-<p class="muted">
-  {{f2 .U.Latitude}}, {{f2 .U.Longitude}} · {{.U.Timezone}} · язык {{.U.Locale}} · создан {{dt .U.CreatedAt}} ·
-  оценок {{.U.RatingsCount}}
-  {{if .U.SunSign}}· знак {{.U.SunSign}}{{if .U.BirthDate}} ({{.U.BirthDate}}){{end}}{{end}}
-</p>
+<header class="page-header">
+  <div class="page-header__main">
+    <div class="page-heading">
+      <h1 class="page-title">{{if .Loaded}}{{.U.Name}}{{else}}Пользователь #{{.U.ID}}{{end}}</h1>
+      <span class="badge">id {{.U.ID}}</span>
+      {{if .Loaded}}
+      {{if .U.HasPassword}}<span class="badge badge--ok">пароль задан</span>{{else}}<span class="badge badge--warn">пароль не задан</span>{{end}}
+      {{if .U.LocationSet}}<span class="badge badge--ok">локация задана</span>{{else}}<span class="badge badge--warn">без локации</span>{{end}}
+      {{if .HasEmail}}<span class="badge badge--info">{{.EmailInput}}</span>{{else}}<span class="badge badge--warn">email не указан</span>{{end}}
+      {{end}}
+    </div>
+    {{if .Loaded}}
+    <p class="page-sub">Профиль, способы входа, оценки самочувствия и прогноз пользователя.</p>
+    <div class="meta-row">
+      <span>часовой пояс: {{.TZName}}</span>
+      <span>язык: {{.U.Locale}}</span>
+      <span>создан: {{.When .U.CreatedAt}}</span>
+      {{if .U.SunSign}}<span>знак: {{.U.SunSign}}{{if .U.BirthDate}} ({{.U.BirthDate}}){{end}}</span>{{end}}
+      <span>оценок: {{.U.RatingsCount}}</span>
+    </div>
+    {{end}}
+  </div>
+  {{if .Loaded}}
+  <div class="page-actions">
+    <a class="btn btn--ghost" href="/users">К списку</a>
+    <a class="btn" href="#panel-ratings">Оценки</a>
+    <a class="btn btn--primary" href="#rating-form">Добавить оценку</a>
+  </div>
+  {{else}}
+  <div class="page-actions">
+    <a class="btn" href="/users">К списку</a>
+  </div>
+  {{end}}
+</header>
 
-{{if .C}}
-<section class="grid2">
-  <div class="panel">
-    <h2>Индекс качества дня</h2>
-    {{if .C.DayIndex}}
-    <div class="score">{{f1 .C.DayIndex.Score}}<span class="muted">/100</span></div>
-    {{if .C.Personal}}
-    <p>Личный индекс: <b>{{f1 .C.Personal.PersonalDayIndex}}</b>
-      <span class="muted">(дельта {{signed .C.Personal.Delta}} по натальному Солнцу в знаке {{.C.Personal.SunSign}}{{if .C.Personal.Aspects}}, аспектов: {{len .C.Personal.Aspects}}{{end}})</span></p>
-    {{if gt .C.Personal.MlSamples 0}}
-    <p class="muted">Личная ML-поправка: {{signed .C.Personal.MlDelta}}
-      ({{.C.Personal.MlSamples}} дн. обучения, доверие {{.C.Personal.MlConfidence}},
-      норма давления: {{.C.Personal.NormMode}})</p>
+{{if not .Loaded}}
+<section class="panel">
+  <div class="panel__head">
+    <div>
+      <h2 class="panel__title">Карточка недоступна</h2>
+      <p class="panel__sub">Не удалось загрузить данные пользователя #{{.U.ID}}.</p>
+    </div>
+  </div>
+  <p>Возможно, пользователь уже удалён, либо API временно недоступно. Проверьте подключение и повторите попытку.</p>
+  <div class="form-actions">
+    <a class="btn" href="/users/{{.U.ID}}">Повторить</a>
+    <a class="btn btn--ghost" href="/users">К списку пользователей</a>
+  </div>
+</section>
+{{else}}
+
+<div class="tabs" data-tabs>
+  <div class="tabs__list" role="tablist" aria-label="Разделы карточки пользователя">
+    <a class="tab" id="tab-profile" href="#panel-profile" role="tab" data-tab="profile" aria-controls="panel-profile" aria-selected="true">Профиль</a>
+    <a class="tab" id="tab-access" href="#panel-access" role="tab" data-tab="access" aria-controls="panel-access" aria-selected="false">Вход и доступ</a>
+    <a class="tab" id="tab-ratings" href="#panel-ratings" role="tab" data-tab="ratings" aria-controls="panel-ratings" aria-selected="false">Оценки</a>
+    <a class="tab" id="tab-observations" href="#panel-observations" role="tab" data-tab="observations" aria-controls="panel-observations" aria-selected="false">Наблюдения</a>
+    <a class="tab" id="tab-service" href="#panel-service" role="tab" data-tab="service" aria-controls="panel-service" aria-selected="false">Сервис</a>
+  </div>
+
+  {{/* ======================= ПРОФИЛЬ ======================= */}}
+  <section class="tab-panel" id="panel-profile" role="tabpanel" data-tab-panel="profile" aria-labelledby="tab-profile">
+    <section class="panel" aria-labelledby="profile-title">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title" id="profile-title">Профиль</h2>
+          <p class="panel__sub">Пустое необязательное поле очищает значение; локация меняется только парой координат.</p>
+        </div>
+        <span class="panel__meta">PATCH /api/v1/admin/users/{{.U.ID}}</span>
+      </div>
+      <form class="form" method="post" action="/users/{{.U.ID}}/profile">
+        <div class="form-grid">
+          <div class="field">
+            <label class="field__label" for="pf-name">Имя</label>
+            <input class="input" id="pf-name" name="name" type="text" value="{{.U.Name}}" required aria-describedby="pf-name-hint">
+            <p class="field__hint" id="pf-name-hint">Отображается в списке пользователей и письмах. Обязательное поле.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-email">Email <span class="field__opt">для входа по паролю</span></label>
+            <input class="input" id="pf-email" name="email" type="email" value="{{.EmailInput}}" placeholder="name@example.com" autocomplete="off" aria-describedby="pf-email-hint">
+            <p class="field__hint" id="pf-email-hint">Оставьте пустым, чтобы очистить. Должен быть уникальным; без email вход по паролю недоступен.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-locale">Язык интерфейса и писем</label>
+            <select class="select" id="pf-locale" name="locale" aria-describedby="pf-locale-hint">
+              {{range .Locales}}<option value="{{.Code}}"{{if eq .Code $.U.Locale}} selected{{end}}>{{.Label}} ({{.Code}})</option>{{end}}
+            </select>
+            <p class="field__hint" id="pf-locale-hint">Влияет на язык приложения и утреннего дайджеста.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-birth">Дата рождения</label>
+            <input class="input" id="pf-birth" name="birth_date" type="date" value="{{.BirthInput}}" aria-describedby="pf-birth-hint">
+            <p class="field__hint" id="pf-birth-hint">Определяет солнечный знак для астропризнаков; оставьте пустым, чтобы очистить.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-lat">Широта <span class="field__opt">от −90 до 90</span></label>
+            <input class="input input--short" id="pf-lat" name="latitude" type="text" inputmode="decimal" value="{{.LatInput}}" placeholder="55.7558" aria-describedby="pf-loc-hint">
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-lon">Долгота <span class="field__opt">от −180 до 180</span></label>
+            <input class="input input--short" id="pf-lon" name="longitude" type="text" inputmode="decimal" value="{{.LonInput}}" placeholder="37.6173" aria-describedby="pf-loc-hint">
+          </div>
+          <div class="field field--full">
+            <label class="check">
+              <input type="checkbox" name="clear_location" value="1">
+              <span>Очистить локацию (убрать координаты, часовой пояс станет UTC)</span>
+            </label>
+            <p class="field__hint" id="pf-loc-hint">Укажите обе координаты; оставьте обе пустыми, чтобы не менять локацию. Без локации прогноз, условия и снапшоты недоступны.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-hour">Час дайджеста <span class="field__opt">от 0 до 23, местное время</span></label>
+            <input class="input input--num" id="pf-hour" name="notify_hour" type="number" min="0" max="23" step="1" value="{{.NotifyHourInput}}" placeholder="—" aria-describedby="pf-hour-hint">
+            <p class="field__hint" id="pf-hour-hint">Пустое поле выключает дайджест. Время отправки: по поясу {{.TZName}}.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pf-webhook">Webhook URL</label>
+            <input class="input" id="pf-webhook" name="webhook_url" type="url" value="{{.WebhookInput}}" placeholder="https://example.com/hook" aria-describedby="pf-webhook-hint">
+            <p class="field__hint" id="pf-webhook-hint">Куда отправлять дайджест; оставьте пустым, чтобы очистить. Для включённого дайджеста webhook обязателен.</p>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn--primary" type="submit">Сохранить профиль</button>
+          <a class="btn btn--ghost" href="/users/{{.U.ID}}">Сбросить</a>
+        </div>
+      </form>
+    </section>
+
+    <div class="grid2">
+      <section class="panel" aria-labelledby="summary-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="summary-title">Сводка</h2>
+            <p class="panel__sub">Текущее состояние записи в базе.</p>
+          </div>
+        </div>
+        <dl class="kv kv--ruled">
+          <dt>ID</dt><dd class="num">{{.U.ID}}</dd>
+          <dt>Email</dt><dd>{{if .HasEmail}}{{.EmailInput}}{{else}}<span class="muted">не указан</span>{{end}}</dd>
+          <dt>Язык</dt><dd>{{.U.Locale}}</dd>
+          <dt>Дата рождения</dt><dd>{{if .U.BirthDate}}{{.U.BirthDate}}{{else}}<span class="muted">не указана</span>{{end}}</dd>
+          <dt>Солнечный знак</dt><dd>{{if .U.SunSign}}{{.U.SunSign}}{{else}}<span class="muted">не рассчитан</span>{{end}}</dd>
+          <dt>Локация</dt><dd>{{if .U.LocationSet}}{{.LatInput}}, {{.LonInput}}{{else}}<span class="muted">не задана</span>{{end}}</dd>
+          <dt>Часовой пояс</dt><dd>{{.TZName}}</dd>
+          <dt>Создан</dt><dd>{{.When .U.CreatedAt}}</dd>
+          <dt>Дайджест</dt><dd>{{if .NotifyText}}в {{.NotifyText}}{{else}}<span class="muted">выключен</span>{{end}}</dd>
+          <dt>Webhook</dt><dd>{{if .U.WebhookURL}}<code>{{pstr .U.WebhookURL}}</code>{{else}}<span class="muted">не задан</span>{{end}}</dd>
+          <dt>Оценок</dt><dd>{{.U.RatingsCount}}</dd>
+          <dt>Последняя оценка</dt><dd>{{if .U.LastRatingAt}}{{.When .U.LastRatingAt}}{{else}}<span class="muted">нет</span>{{end}}</dd>
+          <dt>Последнее наблюдение</dt><dd>{{if .U.LastObsAt}}{{.When .U.LastObsAt}}{{else}}<span class="muted">нет</span>{{end}}</dd>
+        </dl>
+      </section>
+
+      <section class="panel" aria-labelledby="quick-digest-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="quick-digest-title">Дайджест: быстрая форма</h2>
+            <p class="panel__sub">Прежний маршрут /notify меняет только час и webhook. Остальные поля профиля: в форме выше.</p>
+          </div>
+        </div>
+        <form class="form" method="post" action="/users/{{.U.ID}}/notify">
+          <div class="field">
+            <label class="field__label" for="qn-hour">Час дайджеста <span class="field__opt">от 0 до 23, местное время</span></label>
+            <input class="input input--num" id="qn-hour" name="hour" type="number" min="0" max="23" step="1" value="{{phour .U.NotifyHour}}" aria-describedby="qn-hour-hint">
+            <p class="field__hint" id="qn-hour-hint">Пустое поле выключает дайджест.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="qn-webhook">Webhook URL</label>
+            <input class="input" id="qn-webhook" name="webhook_url" type="url" value="{{pstr .U.WebhookURL}}" placeholder="https://example.com/hook" aria-describedby="qn-webhook-hint">
+            <p class="field__hint" id="qn-webhook-hint">Оставьте пустым, чтобы очистить webhook. Если оба поля пусты, дайджест выключен.</p>
+          </div>
+          <div class="form-actions">
+            <button class="btn" type="submit">Сохранить дайджест</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </section>
+
+  {{/* ======================= ВХОД И ДОСТУП ======================= */}}
+  <section class="tab-panel" id="panel-access" role="tabpanel" data-tab-panel="access" aria-labelledby="tab-access">
+    <div class="grid2">
+      <section class="panel" aria-labelledby="pw-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="pw-title">Пароль</h2>
+            <p class="panel__sub">{{if .U.HasPassword}}Пароль задан: вход по email и паролю доступен. Новый пароль заменит текущий.{{else}}Пароль не задан: вход по email и паролю недоступен.{{end}}</p>
+          </div>
+          {{if .U.HasPassword}}<span class="badge badge--ok">задан</span>{{else}}<span class="badge badge--warn">не задан</span>{{end}}
+        </div>
+        {{if not .HasEmail}}
+        <p class="notice notice--warn">У пользователя не указан email: без него вход по паролю не сработает. Сначала укажите email в <a href="#panel-profile">профиле</a>.</p>
+        {{end}}
+        <form class="form" method="post" action="/users/{{.U.ID}}/password">
+          <div class="field">
+            <label class="field__label" for="pw-password">Новый пароль <span class="field__opt">от 8 до 72 байт</span></label>
+            <input class="input" id="pw-password" name="password" type="password" autocomplete="new-password" required aria-describedby="pw-hint">
+            <p class="field__hint" id="pw-hint">Текущий пароль не нужен: администратор задаёт новый напрямую. Кириллица считается по 2 байта на символ.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="pw-confirm">Повторите пароль</label>
+            <input class="input" id="pw-confirm" name="password_confirm" type="password" autocomplete="new-password" required aria-describedby="pw-hint">
+          </div>
+          <div class="form-actions">
+            <button class="btn btn--primary" type="submit">{{if .U.HasPassword}}Сменить пароль{{else}}Установить пароль{{end}}</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="oauth-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="oauth-title">Способы входа</h2>
+            <p class="panel__sub">Привязанные OAuth-провайдеры. Отвязка убирает возможность входить через провайдера.</p>
+          </div>
+          <span class="panel__meta">OAuth: {{.OAuthLinkedCount}} из {{len .OAuth}}</span>
+        </div>
+        {{if .OAuthLastOnly}}
+        <p class="notice notice--warn">Привязан единственный способ входа, а пароль не задан. Нельзя отвязать последний способ входа: сначала установите пароль{{if not .HasEmail}} и укажите email (без него вход по паролю недоступен){{end}}.</p>
+        {{end}}
+        <div class="stack stack--sm">
+          <div class="row row--between">
+            <div class="row">
+              <span>Email и пароль</span>
+              {{if .U.HasPassword}}{{if .HasEmail}}<span class="badge badge--ok">вход доступен</span>{{else}}<span class="badge badge--warn">нужен email</span>{{end}}{{else}}<span class="badge badge--warn">пароль не задан</span>{{end}}
+            </div>
+          </div>
+          {{range .OAuth}}
+          <div class="row row--between">
+            <div class="row">
+              <span>{{.Label}}</span>
+              <code>{{.Key}}</code>
+              {{if .Linked}}<span class="badge badge--ok">привязан</span>{{else}}<span class="badge">не привязан</span>{{end}}
+            </div>
+            {{if .Linked}}
+            {{if $.OAuthLastOnly}}
+            <span class="muted">сначала задайте пароль</span>
+            {{else}}
+            <form method="post" action="/users/{{$.U.ID}}/oauth/{{.Key}}/unlink"
+                  data-confirm="Отвязать {{.Label}} от пользователя {{$.U.Name}}? Вход через этого провайдера станет недоступен."
+                  data-confirm-title="Отвязать {{.Label}}" data-confirm-ok="Отвязать" data-confirm-tone="danger"
+                  onsubmit="if(!window.__pspJs)return confirm('Отвязать {{.Label}}?')">
+              <button class="btn btn--sm" type="submit">Отвязать</button>
+            </form>
+            {{end}}
+            {{else}}
+            <span class="muted">нет привязки</span>
+            {{end}}
+          </div>
+          {{end}}
+        </div>
+        <div class="panel__foot">Отвязать последний способ входа нельзя: сначала задайте пароль и укажите email, затем отвязывайте OAuth. Привязка выполняется на стороне приложения через OAuth-вход.</div>
+      </section>
+    </div>
+  </section>
+
+  {{/* ======================= ОЦЕНКИ ======================= */}}
+  <section class="tab-panel" id="panel-ratings" role="tabpanel" data-tab-panel="ratings" aria-labelledby="tab-ratings">
+    <section class="panel" aria-labelledby="rating-form-title">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title" id="rating-form-title">Добавить или заменить оценку</h2>
+          <p class="panel__sub">Одна оценка на день подачи: повторная запись за тот же день заменяет прежнюю. Оценки обучают личную модель и сверяются с прогнозом.</p>
+        </div>
+        <span class="panel__meta">всего оценок: {{.U.RatingsCount}}</span>
+      </div>
+      <form class="form" id="rating-form" method="post" action="/users/{{.U.ID}}/ratings">
+        <div class="form-grid">
+          <div class="field">
+            <label class="field__label" for="rt-value">Оценка <span class="field__opt">целое число от 0 до 100</span></label>
+            <input class="input input--num" id="rt-value" name="value" type="number" min="0" max="100" step="1" value="50" required aria-describedby="rt-value-hint">
+            <p class="field__hint" id="rt-value-hint">0: совсем плохо, 100: отлично. Шаг 1.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="rt-for">За какой день <span class="field__opt">необязательно</span></label>
+            <input class="input" id="rt-for" name="rated_for" type="date" value="" min="{{.UserYesterday}}" max="{{.UserToday}}" aria-describedby="rt-for-hint">
+            <p class="field__hint" id="rt-for-hint">Пустое поле: день берётся из «Дата и время подачи» (по умолчанию сегодня, {{.UserToday}}). Допустимы сегодня или вчера ({{.UserYesterday}}) по поясу {{.TZName}}.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="rt-at">Дата и время подачи <span class="field__opt">необязательно</span></label>
+            <input class="input" id="rt-at" name="rated_at" type="datetime-local" value="" aria-describedby="rt-at-hint">
+            <p class="field__hint" id="rt-at-hint">Пустое поле означает текущий момент. Время в поясе пользователя ({{.TZName}}); от него зависит день подачи.</p>
+          </div>
+          <div class="field field--full">
+            <label class="field__label" for="rt-note">Заметка <span class="field__opt">необязательно</span></label>
+            <textarea class="textarea" id="rt-note" name="note" rows="3" aria-describedby="rt-note-hint"></textarea>
+            <p class="field__hint" id="rt-note-hint">Что повлияло на самочувствие: сон, давление, тренировка, настроение.</p>
+          </div>
+        </div>
+        <input type="hidden" name="tz" value="{{.U.Timezone}}">
+        <div class="form-actions">
+          <button class="btn btn--primary" type="submit">Сохранить оценку</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="ratings-list-title">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title" id="ratings-list-title">История оценок</h2>
+          <p class="panel__sub">Последние записи, новые сверху. День подачи и «за какой день»: в поясе {{.TZName}}.</p>
+        </div>
+        {{if .Spark}}<span class="panel__meta">динамика по 30 записям</span>{{end}}
+      </div>
+      {{if .R.Items}}
+      {{if .Spark}}
+      <svg class="spark" viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label="Динамика оценок самочувствия: слева старые, справа новые">
+        <polyline points="{{.Spark}}"/>
+      </svg>
+      {{end}}
+      <div class="table-wrap" role="region" aria-label="Оценки самочувствия" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">День подачи</th>
+              <th scope="col">За какой день</th>
+              <th scope="col" class="num">Оценка</th>
+              <th scope="col">Заметка</th>
+              <th scope="col">Время ({{.TZName}})</th>
+              <th scope="col">Действие</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .R.Items}}
+            <tr>
+              <td class="num">{{.RatedOn}}</td>
+              <td class="num">{{if .RatedFor}}{{.RatedFor}}{{else}}<span class="muted">не указан</span>{{end}}</td>
+              <td class="num">{{.Value}}</td>
+              <td>{{if .Note}}{{.Note}}{{else}}<span class="muted">нет</span>{{end}}</td>
+              <td class="num">{{$.When .RatedAt}}</td>
+              <td>
+                <form method="post" action="/users/{{$.U.ID}}/ratings/{{.ID}}/delete"
+                      data-confirm="Удалить оценку {{.Value}} за {{.RatedOn}}? Действие необратимо."
+                      data-confirm-title="Удалить оценку" data-confirm-ok="Удалить" data-confirm-tone="danger"
+                      onsubmit="if(!window.__pspJs)return confirm('Удалить оценку за {{.RatedOn}}?')">
+                  <button class="btn btn--ghost btn--sm" type="submit">Удалить</button>
+                </form>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{if .RatingsShownMore}}
+      <div class="panel__foot">Показаны последние {{len .R.Items}} из {{.U.RatingsCount}} оценок.</div>
+      {{end}}
+      {{else}}
+      <div class="empty-state">
+        <p class="empty-state__title">Оценок пока нет</p>
+        <p class="empty-state__text">Оценки нужны, чтобы сверять прогноз с фактическим самочувствием и обучать личную модель. Добавьте первую за сегодня или вчера.</p>
+        <a class="btn btn--sm" href="#rating-form">Добавить оценку</a>
+      </div>
+      {{end}}
+    </section>
+  </section>
+
+  {{/* ======================= НАБЛЮДЕНИЯ ======================= */}}
+  <section class="tab-panel" id="panel-observations" role="tabpanel" data-tab-panel="observations" aria-labelledby="tab-observations">
+    {{if not .U.LocationSet}}
+    <div class="empty-state">
+      <p class="empty-state__title">Локация не задана</p>
+      <p class="empty-state__text">Условия среды, индекс качества дня, прогноз и снапшоты считаются по координатам пользователя. Укажите широту и долготу в профиле, чтобы блоки появились.</p>
+      <a class="btn btn--sm btn--primary" href="#panel-profile">Перейти в профиль</a>
+    </div>
     {{else}}
-    <p class="muted">Личная ML-поправка ещё копит данные (нужно ≥8 дней с оценками).</p>
+    {{if not .C}}
+    <p class="notice notice--warn">Свежие условия среды получить не удалось. Попробуйте обновить страницу позже.</p>
     {{end}}
+    {{if not .F}}
+    <p class="notice notice--warn">Прогноз сейчас недоступен. Попробуйте обновить страницу позже.</p>
     {{end}}
-    {{if .C.DayIndex.Factors}}
-    <table>
-      <tr><th>Фактор</th><th>Штраф</th></tr>
-      {{range .C.DayIndex.Factors}}
-      <tr><td>{{.Name}}</td><td class="bad">{{.Delta}}</td></tr>
-      {{end}}
-    </table>
-    {{else}}<p class="muted">Штрафов нет — день ровный.</p>{{end}}
-    {{end}}
-    {{if .C.Climate}}
-    <p class="muted">Сезонная норма ({{.C.Climate.Years}} л.): {{f1 .C.Climate.NormalTempC}} °C,
-      {{f0 .C.Climate.NormalPressure}} гПа</p>
-    {{end}}
-  </div>
 
-  <div class="panel">
-    <h2>Погода сейчас</h2>
-    {{if .C.Weather}}
-    <table>
-      <tr><td>Температура</td><td>{{f1 .C.Weather.Temperature}} °C <span class="muted">(ощущ. {{f1 .C.Weather.ApparentTemp}})</span></td></tr>
-      <tr><td>Давление</td><td>{{f1 .C.Weather.PressureMSL}} гПа <span class="muted">({{signed .C.Weather.PressureTrend}} за 3 ч)</span></td></tr>
-      <tr><td>Влажность</td><td>{{f0 .C.Weather.Humidity}} %</td></tr>
-      <tr><td>Ветер</td><td>{{f1 .C.Weather.WindSpeed}} км/ч <span class="muted">(порывы {{f1 .C.Weather.WindGusts}})</span></td></tr>
-      <tr><td>УФ</td><td>{{f1 .C.Weather.UVIndex}}</td></tr>
-      <tr><td>Осадки</td><td>{{f1 .C.Weather.Precipitation}} мм</td></tr>
-      <tr><td>Световой день</td><td>{{dur .C.Weather.DaylightSecs}} <span class="muted">({{.C.Weather.Sunrise}}–{{.C.Weather.Sunset}})</span></td></tr>
-    </table>
-    {{else}}<p class="muted">нет данных</p>{{end}}
-  </div>
-</section>
+    {{if .C}}
+    <div class="grid2">
+      <section class="panel" aria-labelledby="dayindex-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="dayindex-title">Индекс качества дня</h2>
+            <p class="panel__sub">Общий индекс по погоде, воздуху, космосу и астро; ниже личная поправка.</p>
+          </div>
+          {{if not .C.FetchedAt.IsZero}}<span class="panel__meta">{{$.When .C.FetchedAt}}</span>{{end}}
+        </div>
+        {{if .C.DayIndex}}
+        <div class="stats">
+          <div class="stat stat--accent">
+            <span class="stat__label">Индекс дня</span>
+            <span class="stat__value">{{f1 .C.DayIndex.Score}}</span>
+            <span class="stat__meta">из 100</span>
+          </div>
+        </div>
+        {{else}}
+        <p class="muted">Индекс дня не рассчитан.</p>
+        {{end}}
+        {{if .C.Personal}}
+        <dl class="kv kv--ruled">
+          <dt>Личный индекс</dt>
+          <dd>{{f1 .C.Personal.PersonalDayIndex}} <span class="muted">(поправка {{signed .C.Personal.Delta}}, натальное Солнце в знаке {{$.SignLabel .C.Personal.SunSign}}{{if .C.Personal.Aspects}}, аспектов: {{len .C.Personal.Aspects}}{{end}})</span></dd>
+          <dt>ML-поправка</dt>
+          {{if gt .C.Personal.MlSamples 0}}
+          <dd>{{signed .C.Personal.MlDelta}} <span class="muted">({{.C.Personal.MlSamples}} дн. обучения, уверенность: {{$.ConfidenceLabel .C.Personal.MlConfidence}}, норма давления: {{$.NormLabel .C.Personal.NormMode}})</span></dd>
+          {{else}}
+          <dd><span class="muted">ещё копит данные (нужно ≥8 дней с оценками)</span></dd>
+          {{end}}
+        </dl>
+        {{end}}
+        {{if .C.DayIndex}}
+        {{if .C.DayIndex.Factors}}
+        <div class="table-wrap" role="region" aria-label="Факторы индекса дня" tabindex="0">
+          <table class="table">
+            <thead><tr><th scope="col">Фактор</th><th scope="col" class="num">Штраф</th></tr></thead>
+            <tbody>
+              {{range .C.DayIndex.Factors}}<tr><td>{{$.FactorLabel .Name}}</td><td class="num">{{signed .Delta}}</td></tr>{{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <p class="muted">Штрафов нет: день ровный.</p>
+        {{end}}
+        {{end}}
+        {{if .C.Climate}}
+        <div class="panel__foot">Сезонная норма ({{.C.Climate.Years}} л.): {{f1 .C.Climate.NormalTempC}} °C, {{f0 .C.Climate.NormalPressure}} гПа.</div>
+        {{end}}
+      </section>
 
-<section class="grid2">
-  <div class="panel">
-    <h2>Воздух и пыльца</h2>
-    {{if .C.AirQuality}}
-    <table>
-      <tr><td>Европейский AQI</td><td>{{f0 .C.AirQuality.EuropeanAQI}}</td></tr>
-      <tr><td>PM2.5 / PM10</td><td>{{f1 .C.AirQuality.PM25}} / {{f1 .C.AirQuality.PM10}} мкг/м³</td></tr>
-      {{range $k, $v := .C.AirQuality.Pollen}}
-      <tr><td>Пыльца: {{$k}}</td><td>{{f0 $v}} зёрен/м³</td></tr>
-      {{end}}
-    </table>
-    {{else}}<p class="muted">нет данных</p>{{end}}
-    {{if .C.StationAQ}}
-    <h3>Станция: {{.C.StationAQ.Name}} ({{f1 .C.StationAQ.DistanceKm}} км)</h3>
-    <table>
-      {{range $k, $v := .C.StationAQ.Values}}
-      <tr><td>{{$k}}</td><td>{{f1 $v}}</td></tr>
-      {{end}}
-    </table>
-    {{end}}
-  </div>
+      <section class="panel" aria-labelledby="weather-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="weather-title">Погода сейчас</h2>
+            <p class="panel__sub">Текущие наблюдения в точке пользователя.</p>
+          </div>
+        </div>
+        {{if .C.Weather}}
+        <dl class="kv kv--ruled">
+          <dt>Температура</dt><dd>{{f1 .C.Weather.Temperature}} °C <span class="muted">(ощущается {{f1 .C.Weather.ApparentTemp}})</span></dd>
+          <dt>Давление</dt><dd>{{f1 .C.Weather.PressureMSL}} гПа <span class="muted">({{signed .C.Weather.PressureTrend}} за 3 ч)</span></dd>
+          <dt>Влажность</dt><dd>{{f0 .C.Weather.Humidity}} %</dd>
+          <dt>Ветер</dt><dd>{{f1 .C.Weather.WindSpeed}} км/ч <span class="muted">(порывы до {{f1 .C.Weather.WindGusts}})</span></dd>
+          <dt>УФ-индекс</dt><dd>{{f1 .C.Weather.UVIndex}}</dd>
+          <dt>Осадки</dt><dd>{{f1 .C.Weather.Precipitation}} мм</dd>
+          <dt>Световой день</dt><dd>{{dur .C.Weather.DaylightSecs}} <span class="muted">(с {{.C.Weather.Sunrise}} до {{.C.Weather.Sunset}})</span></dd>
+        </dl>
+        {{else}}
+        <p class="muted">нет данных</p>
+        {{end}}
+      </section>
+    </div>
 
-  <div class="panel">
-    <h2>Космос и земля</h2>
-    {{if .C.SpaceWeather}}
-    {{if .C.SpaceWeather.KpLatest}}
-    <p>Планетарный Kp: <b>{{f1 .C.SpaceWeather.KpLatest.Kp}}</b></p>
-    {{end}}
-    {{if .C.SpaceWeather.IPG}}
-    <table>
-      <tr><td>Геомагнитика (ИПГ)</td><td>{{.C.SpaceWeather.IPG.Magnetic.Description}}</td></tr>
-      <tr><td>Рентген</td><td>{{.C.SpaceWeather.IPG.Xray.Description}}</td></tr>
-      <tr><td>Протоника</td><td>{{.C.SpaceWeather.IPG.Particles.Description}}</td></tr>
-    </table>
-    {{end}}
-    {{end}}
-    {{if .C.Fires}}
-    <p>Пожары в радиусе {{f0 .C.Fires.RadiusKm}} км: <b>{{.C.Fires.Count}}</b>
-      {{if .C.Fires.Count}}<span class="muted">ближайший {{f1 .C.Fires.NearestKm}} км</span>{{end}}</p>
-    {{end}}
-    {{if .C.Seismic}}
-    <p>Землетрясения за сутки: <b>{{len .C.Seismic.Events}}</b></p>
-    {{if .C.Seismic.Events}}
-    <table>
-      {{range $i, $q := .C.Seismic.Events}}
-      {{if lt $i 3}}
-      <tr><td>M {{f1 $q.Magnitude}}</td><td>{{f1 $q.DistanceKm}} км</td><td class="muted">{{$q.Place}}</td></tr>
-      {{end}}
-      {{end}}
-    </table>
-    {{end}}
-    {{end}}
-    {{if .C.Errors}}
-    <p class="bad">Ошибки источников: {{range $k, $v := .C.Errors}}{{$k}} {{end}}</p>
-    {{end}}
-  </div>
-</section>
+    <div class="grid2">
+      <section class="panel" aria-labelledby="air-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="air-title">Воздух и пыльца</h2>
+            <p class="panel__sub">Модельный воздух CAMS и ближайшая живая станция OpenAQ.</p>
+          </div>
+        </div>
+        {{if .C.AirQuality}}
+        <dl class="kv kv--ruled">
+          <dt>Европейский AQI</dt><dd>{{f0 .C.AirQuality.EuropeanAQI}}</dd>
+          <dt>PM2.5 / PM10</dt><dd>{{f1 .C.AirQuality.PM25}} / {{f1 .C.AirQuality.PM10}} мкг/м³</dd>
+          {{range $k, $v := .C.AirQuality.Pollen}}<dt>Пыльца: {{$.PollenLabel $k}}</dt><dd>{{f0 $v}} зёрен/м³</dd>{{end}}
+        </dl>
+        {{else}}
+        <p class="muted">нет данных</p>
+        {{end}}
+        {{if .C.StationAQ}}
+        <p class="panel__sub">Живая станция: {{.C.StationAQ.Name}} ({{f1 .C.StationAQ.DistanceKm}} км)</p>
+        <dl class="kv kv--ruled">
+          {{range $k, $v := .C.StationAQ.Values}}<dt>{{$.AqParamLabel $k}}</dt><dd>{{f1 $v}}</dd>{{end}}
+        </dl>
+        {{end}}
+      </section>
 
-{{if .C.Astro}}
-<section class="grid2">
-  <div class="panel">
-    <h2>Астрология сегодня</h2>
-    <p>Солнце в <b>{{.C.Astro.SunSign}}</b> · Луна в <b>{{.C.Astro.MoonSign}}</b>
-      ({{.C.Astro.MoonPhase}}, осв. {{f2 .C.Astro.MoonIllumination}})</p>
-    <table>
-      {{range .C.Astro.Bodies}}
-      <tr><td>{{.Name}}</td><td>{{.Sign}} {{f0 .Longitude}}°{{if .Retro}} <span class="bad">℞</span>{{end}}</td></tr>
-      {{end}}
-    </table>
-    <p class="muted">Ретроградных: {{.C.Astro.RetroCount}} · аспектов {{.C.Astro.AspectCount}}
-      (стресс-аспектов {{.C.Astro.StressAspects}})</p>
-  </div>
-  <div class="panel">
-    <h2>Аспекты</h2>
-    {{if .C.Astro.Aspects}}
-    <table>
-      <tr><th>Тип</th><th>Пара</th><th>Орб</th></tr>
-      {{range .C.Astro.Aspects}}
-      <tr><td>{{.Type}}</td><td>{{.A}} — {{.B}}</td><td>{{f1 .Orb}}°</td></tr>
-      {{end}}
-    </table>
-    {{else}}<p class="muted">нет мажорных аспектов</p>{{end}}
-    <p class="muted">Локальный расчёт (VSOP87B + Меёс) — без внешних API;
-      признаки идут в личную модель пользователя.</p>
-  </div>
-</section>
-{{end}}
-{{end}}
+      <section class="panel" aria-labelledby="space-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="space-title">Космос и земля</h2>
+            <p class="panel__sub">Геомагнитная обстановка, пожары и сейсмика вокруг точки.</p>
+          </div>
+        </div>
+        {{if .C.SpaceWeather}}
+        {{if .C.SpaceWeather.KpLatest}}
+        <dl class="kv kv--ruled">
+          <dt>Планетарный Kp</dt><dd>{{f1 .C.SpaceWeather.KpLatest.Kp}}</dd>
+        </dl>
+        {{end}}
+        {{if .C.SpaceWeather.IPG}}
+        <dl class="kv kv--ruled">
+          <dt>Геомагнитная обстановка (ИПГ)</dt><dd>{{.C.SpaceWeather.IPG.Magnetic.Description}}</dd>
+          <dt>Рентген</dt><dd>{{.C.SpaceWeather.IPG.Xray.Description}}</dd>
+          <dt>Протоны</dt><dd>{{.C.SpaceWeather.IPG.Particles.Description}}</dd>
+        </dl>
+        {{end}}
+        {{end}}
+        {{if .C.Fires}}
+        <p>Пожары в радиусе {{f0 .C.Fires.RadiusKm}} км: <strong>{{.C.Fires.Count}}</strong>{{if .C.Fires.Count}} <span class="muted">(ближайший очаг: {{f1 .C.Fires.NearestKm}} км)</span>{{end}}</p>
+        {{end}}
+        {{if .C.Seismic}}
+        <p>Землетрясения за сутки: <strong>{{len .C.Seismic.Events}}</strong></p>
+        {{if .C.Seismic.Events}}
+        <div class="table-wrap" role="region" aria-label="Землетрясения рядом с точкой" tabindex="0">
+          <table class="table">
+            <thead><tr><th scope="col">Магнитуда</th><th scope="col" class="num">Расстояние</th><th scope="col">Место</th></tr></thead>
+            <tbody>
+              {{range $i, $q := .C.Seismic.Events}}{{if lt $i 5}}<tr><td class="num">M {{f1 $q.Magnitude}}</td><td class="num">{{f1 $q.DistanceKm}} км</td><td>{{$q.Place}}</td></tr>{{end}}{{end}}
+            </tbody>
+          </table>
+        </div>
+        {{end}}
+        {{end}}
+        {{if .C.Errors}}
+        <p class="notice notice--warn">Часть источников не ответила: {{range $k, $v := .C.Errors}}<code>{{$k}}</code> {{end}}. Блок может быть неполным.</p>
+        {{end}}
+        {{if not (or .C.SpaceWeather .C.Fires .C.Seismic)}}
+        <p class="muted">нет данных</p>
+        {{end}}
+      </section>
+    </div>
 
-{{if .F}}
-<section class="grid2">
-  <div class="panel">
-    <h2>Прогноз на завтра</h2>
-    <div class="score">{{f1 .F.Prediction.Value}}<span class="muted">/100</span></div>
-    <p>
-      метод: <b>{{.F.Prediction.Method}}</b> · уверенность: <b>{{.F.Prediction.Confidence}}</b><br>
-      <span class="muted">диапазон {{f0 .F.Prediction.RangeLow}}–{{f0 .F.Prediction.RangeHigh}}</span>
-    </p>
-    <table>
-      <tr><td>Температура</td><td>{{f1 .F.Tomorrow.TempMinC}}…{{f1 .F.Tomorrow.TempMaxC}} °C</td></tr>
-      <tr><td>Давление</td><td>{{f1 .F.Tomorrow.PressureMinMSL}}…{{f1 .F.Tomorrow.PressureMaxMSL}} гПа</td></tr>
-      <tr><td>Осадки</td><td>{{f1 .F.Tomorrow.PrecipSumMM}} мм</td></tr>
-      <tr><td>Ветер до</td><td>{{f1 .F.Tomorrow.WindMaxKMH}} км/ч</td></tr>
-      <tr><td>УФ до</td><td>{{f1 .F.Tomorrow.UVIndexMax}}</td></tr>
-      <tr><td>EAQI / PM2.5</td><td>{{f0 .F.Tomorrow.EAQI}} / {{f1 .F.Tomorrow.PM25}}</td></tr>
-      <tr><td>Kp ({{.F.Tomorrow.KpSource}})</td><td>{{f1 .F.Tomorrow.KpAssumed}}</td></tr>
-      {{if .F.Tomorrow.DayIndex}}
-      <tr><td>Индекс дня</td><td>{{f1 .F.Tomorrow.DayIndex.Score}}</td></tr>
-      {{end}}
-      {{if .F.Tomorrow.Astro}}
-      <tr><td>Луна завтра</td><td>{{.F.Tomorrow.Astro.MoonPhase}} (осв. {{f2 .F.Tomorrow.Astro.MoonIllumination}})</td></tr>
-      <tr><td>Ретроградных</td><td>{{.F.Tomorrow.Astro.RetroCount}}</td></tr>
-      {{end}}
-    </table>
-  </div>
-  <div class="panel">
-    <h2>Модель пользователя</h2>
-    <table>
-      <tr><td>Обучающих пар</td><td>{{.F.Model.Samples}}</td></tr>
-      <tr><td>Средняя оценка</td><td>{{f1 .F.Model.MeanRating}}</td></tr>
-      <tr><td>R² (hold-out)</td><td>{{if .F.Model.Holdout}}{{f2 .F.Model.Holdout}}{{else}}—{{end}}</td></tr>
-      <tr><td>MAE</td><td>{{if .F.Model.MAE}}{{f1 .F.Model.MAE}}{{else}}—{{end}}</td></tr>
-    </table>
-    <p class="muted">Метод деградирует: без оценок — чистый индекс, 1–4 — сдвиг от среднего, ≥5 — ridge-регрессия по 15 признакам (включая астро: освещённость Луны, ретро-планеты, аспекты).</p>
-  </div>
-</section>
-{{end}}
+    {{if .C.Astro}}
+    <div class="grid2">
+      <section class="panel" aria-labelledby="astro-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="astro-title">Астрология сегодня</h2>
+            <p class="panel__sub">Локальный расчёт (VSOP87B + Меёс), без внешних API.</p>
+          </div>
+        </div>
+        <dl class="kv kv--ruled">
+          <dt>Солнце</dt><dd>{{$.SignLabel .C.Astro.SunSign}}</dd>
+          <dt>Луна</dt><dd>{{$.SignLabel .C.Astro.MoonSign}} <span class="muted">({{$.MoonLabel .C.Astro.MoonPhase}}, освещённость {{f2 .C.Astro.MoonIllumination}})</span></dd>
+        </dl>
+        {{if .C.Astro.Bodies}}
+        <div class="table-wrap" role="region" aria-label="Положение планет" tabindex="0">
+          <table class="table">
+            <thead><tr><th scope="col">Тело</th><th scope="col">Знак</th><th scope="col" class="num">Долгота</th><th scope="col">Ретро</th></tr></thead>
+            <tbody>
+              {{range .C.Astro.Bodies}}
+              <tr>
+                <td>{{$.BodyLabel .Name}}</td>
+                <td>{{$.SignLabel .Sign}}</td>
+                <td class="num">{{f0 .Longitude}}°</td>
+                <td>{{if .Retro}}<span class="badge badge--warn">ретро</span>{{else}}<span class="muted">нет</span>{{end}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{end}}
+        <div class="meta-row">
+          <span>Ретроградных: {{.C.Astro.RetroCount}}</span>
+          <span>Аспектов: {{.C.Astro.AspectCount}}</span>
+          <span>Стресс-аспектов: {{.C.Astro.StressAspects}}</span>
+        </div>
+      </section>
 
-<section class="grid2">
-  <div class="panel">
-    <h2>Оценки самочувствия</h2>
-    {{if .Spark}}
-    <svg viewBox="0 0 220 44" class="spark" preserveAspectRatio="none">
-      <polyline fill="none" stroke="var(--accent)" stroke-width="2" points="{{.Spark}}"/>
-    </svg>
+      <section class="panel" aria-labelledby="aspects-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="aspects-title">Аспекты</h2>
+            <p class="panel__sub">Мажорные аспекты между телами; признаки идут в личную модель пользователя.</p>
+          </div>
+        </div>
+        {{if .C.Astro.Aspects}}
+        <div class="table-wrap" role="region" aria-label="Мажорные аспекты" tabindex="0">
+          <table class="table">
+            <thead><tr><th scope="col">Тип</th><th scope="col">Пара</th><th scope="col" class="num">Орб</th></tr></thead>
+            <tbody>
+              {{range .C.Astro.Aspects}}<tr><td>{{$.AspectLabel .Type}}</td><td>{{$.BodyLabel .A}} / {{$.BodyLabel .B}}</td><td class="num">{{f1 .Orb}}°</td></tr>{{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <p class="muted">Мажорных аспектов нет.</p>
+        {{end}}
+        <div class="panel__foot">Расчёт локальный: положения планет и аспекты не зависят от внешних сервисов.</div>
+      </section>
+    </div>
     {{end}}
-    <table>
-      <tr><th>День</th><th>Оценка</th><th>Заметка</th></tr>
-      {{range .R.Items}}
-      <tr><td>{{.RatedOn}}</td><td>{{.Value}}</td><td class="muted">{{.Note}}</td></tr>
+    {{end}}{{/* .C */}}
+
+    {{if .F}}
+    <div class="grid2">
+      <section class="panel" aria-labelledby="forecast-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="forecast-title">Прогноз на завтра</h2>
+            <p class="panel__sub">{{if .F.Tomorrow.Date}}Ожидаемое самочувствие на {{.F.Tomorrow.Date}}{{else}}Ожидаемое самочувствие{{end}}.</p>
+          </div>
+          <span class="panel__meta">метод: {{$.MethodLabel .F.Prediction.Method}}</span>
+        </div>
+        <div class="stats">
+          <div class="stat stat--accent">
+            <span class="stat__label">Прогноз самочувствия</span>
+            <span class="stat__value">{{f1 .F.Prediction.Value}}</span>
+            <span class="stat__meta">из 100, уверенность: {{$.ConfidenceLabel .F.Prediction.Confidence}}</span>
+          </div>
+        </div>
+        <p class="field__hint">Диапазон прогноза: от {{f0 .F.Prediction.RangeLow}} до {{f0 .F.Prediction.RangeHigh}}.</p>
+        <dl class="kv kv--ruled">
+          <dt>Температура</dt><dd>{{f1 .F.Tomorrow.TempMinC}}…{{f1 .F.Tomorrow.TempMaxC}} °C</dd>
+          <dt>Давление</dt><dd>{{f1 .F.Tomorrow.PressureMinMSL}}…{{f1 .F.Tomorrow.PressureMaxMSL}} гПа</dd>
+          <dt>Осадки</dt><dd>{{f1 .F.Tomorrow.PrecipSumMM}} мм</dd>
+          <dt>Ветер до</dt><dd>{{f1 .F.Tomorrow.WindMaxKMH}} км/ч</dd>
+          <dt>УФ-индекс до</dt><dd>{{f1 .F.Tomorrow.UVIndexMax}}</dd>
+          <dt>Воздух (EAQI / PM2.5)</dt><dd>{{f0 .F.Tomorrow.EAQI}} / {{f1 .F.Tomorrow.PM25}}</dd>
+          <dt>{{if .F.Tomorrow.KpSource}}Kp ({{$.KpSourceLabel .F.Tomorrow.KpSource}}){{else}}Kp{{end}}</dt><dd>{{f1 .F.Tomorrow.KpAssumed}}</dd>
+          {{if .F.Tomorrow.DayIndex}}<dt>Индекс дня</dt><dd>{{f1 .F.Tomorrow.DayIndex.Score}}</dd>{{end}}
+          {{if .F.Tomorrow.Astro}}
+          <dt>Луна завтра</dt><dd>{{$.MoonLabel .F.Tomorrow.Astro.MoonPhase}} <span class="muted">(освещённость {{f2 .F.Tomorrow.Astro.MoonIllumination}})</span></dd>
+          <dt>Ретроградных</dt><dd>{{.F.Tomorrow.Astro.RetroCount}}</dd>
+          {{end}}
+        </dl>
+      </section>
+
+      <section class="panel" aria-labelledby="model-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="model-title">Модель пользователя</h2>
+            <p class="panel__sub">Чем больше оценок, тем сильнее прогноз опирается на личные данные.</p>
+          </div>
+        </div>
+        <dl class="kv kv--ruled">
+          <dt>Обучающих пар</dt><dd>{{.F.Model.Samples}}</dd>
+          <dt>Средняя оценка</dt><dd>{{f1 .F.Model.MeanRating}}</dd>
+          <dt>R² (hold-out)</dt><dd>{{if .F.Model.Holdout}}{{f2 .F.Model.Holdout}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+          <dt>MAE</dt><dd>{{if .F.Model.MAE}}{{f1 .F.Model.MAE}}{{else}}<span class="muted">нет данных</span>{{end}}</dd>
+        </dl>
+        <div class="panel__foot">Метод деградирует по мере накопления оценок. Без оценок: чистый индекс. Если оценок от 1 до 4: сдвиг от среднего. Если 5 и больше: ridge-регрессия по 15 признакам (включая астро: освещённость Луны, ретро-планеты, аспекты).</div>
+      </section>
+    </div>
+    {{end}}
+
+    <section class="panel" aria-labelledby="history-title">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title" id="history-title">История снапшотов</h2>
+          <p class="panel__sub">Последние 30 записей условий; время в поясе {{.TZName}}.</p>
+        </div>
+        <span class="panel__meta">записей: {{len .Hist}}</span>
+      </div>
+      {{if .Hist}}
+      <div class="table-wrap" role="region" aria-label="История снапшотов" tabindex="0">
+        <table class="table">
+          <thead><tr><th scope="col">Время</th><th scope="col" class="num">Индекс дня</th></tr></thead>
+          <tbody>
+            {{range .Hist}}
+            <tr>
+              <td class="num">{{$.When .ObservedAt}}</td>
+              <td class="num">{{if .Score}}{{f1 .Score}}{{else}}<span class="muted">нет</span>{{end}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
       {{else}}
-      <tr><td colspan="3" class="muted">оценок нет</td></tr>
+      <div class="empty-state">
+        <p class="empty-state__title">Снимков пока нет</p>
+        <p class="empty-state__text">Снапшоты условий создаются фоновым проходом или вручную во вкладке «Сервис». Они нужны, чтобы сверять прогноз с фактическими условиями.</p>
+        <a class="btn btn--sm" href="#panel-service">Сервис: дозаполнение и снапшот</a>
+      </div>
       {{end}}
-    </table>
-  </div>
+    </section>
+    {{end}}{{/* LocationSet */}}
+  </section>
 
-  <div class="panel">
-    <h2>История снапшотов</h2>
-    <table>
-      <tr><th>Время</th><th>Индекс</th></tr>
-      {{range .Hist}}
-      <tr>
-        <td>{{dt .ObservedAt}}</td>
-        <td>{{if .Score}}{{f1 .Score}}{{else}}<span class="muted">—</span>{{end}}</td>
-      </tr>
-      {{else}}
-      <tr><td colspan="2" class="muted">снимков нет</td></tr>
-      {{end}}
-    </table>
-  </div>
-</section>
+  {{/* ======================= СЕРВИС ======================= */}}
+  <section class="tab-panel" id="panel-service" role="tabpanel" data-tab-panel="service" aria-labelledby="tab-service">
+    <div class="grid2">
+      <section class="panel" aria-labelledby="maint-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="maint-title">Обслуживание истории</h2>
+            <p class="panel__sub">Дозаполнение по историческим данным и ручной снапшот текущих условий.</p>
+          </div>
+        </div>
+        {{if not .U.LocationSet}}
+        <p class="notice notice--warn">Локация не задана: дозаполнение и снапшот вернут ошибку, пока не указаны координаты. <a href="#panel-profile">Указать в профиле</a>.</p>
+        {{end}}
+        <form class="form" method="post" action="/users/{{.U.ID}}/backfill">
+          <div class="field">
+            <label class="field__label" for="bf-days">Сколько дней дозаполнить <span class="field__opt">от 1 до {{.BackfillMax}}</span></label>
+            <input class="input input--num" id="bf-days" name="days" type="number" min="1" max="{{.BackfillMax}}" step="1" value="30" required aria-describedby="bf-hint">
+            <p class="field__hint" id="bf-hint">Подтягивает исторические погоду, воздух и астро за прошедшие дни и создаёт снапшоты.</p>
+          </div>
+          <div class="form-actions">
+            <button class="btn" type="submit">Дозаполнить историю</button>
+          </div>
+        </form>
+        <hr class="divider">
+        <form method="post" action="/users/{{.U.ID}}/snapshot">
+          <div class="form-actions">
+            <button class="btn" type="submit">Создать снапшот сейчас</button>
+          </div>
+          <p class="field__hint">Запишет текущие условия и индекс дня в историю. Удобно сразу после правки профиля или оценок.</p>
+        </form>
+      </section>
 
-<section class="grid2">
-  <div class="panel">
-    <h2>Действия</h2>
-    <form method="post" action="/users/{{.U.ID}}/backfill" class="inline">
-      <label>Дозаполнить историю, дней:
-        <input type="number" name="days" value="30" min="1" max="92" style="width:5em">
-      </label>
-      <button>Дозаполнить</button>
-    </form>
-    <form method="post" action="/users/{{.U.ID}}/snapshot" class="inline">
-      <button>Снапшот сейчас</button>
-    </form>
-    <form method="post" action="/users/{{.U.ID}}/notify" class="stack">
-      <label>Дайджест: час местного времени
-        <input type="number" name="hour" value="{{phour .U.NotifyHour}}" placeholder="пусто = выкл" style="width:7em">
-      </label>
-      <label>Webhook URL
-        <input type="text" name="webhook_url" value="{{pstr .U.WebhookURL}}" placeholder="https://…" style="width:100%">
-      </label>
-      <button>Сохранить</button>
-      <p class="muted">Пустые поля = дайджест выключен. Час вне 0–23 → ошибка.</p>
-    </form>
-  </div>
-  <div class="panel">
-    <h2>Опасная зона</h2>
-    <form method="post" action="/users/{{.U.ID}}/token" class="inline">
-      <button>Перевыпустить API-токен</button>
-    </form>
-    <form method="post" action="/users/{{.U.ID}}/delete" class="inline"
-          onsubmit="return confirm('Удалить пользователя {{.U.Name}} и все его данные?')">
-      <button class="danger">Удалить пользователя</button>
-    </form>
-    <p class="muted">Удаление убирает и оценки, и историю снапшотов (каскад). Токен перевыпускается мгновенно, старый перестаёт работать.</p>
-  </div>
-</section>
+      <section class="panel" aria-labelledby="token-title">
+        <div class="panel__head">
+          <div>
+            <h2 class="panel__title" id="token-title">API-токен</h2>
+            <p class="panel__sub">Токен нужен legacy-клиенту; сейчас он скрыт и показывается только при создании и после перевыпуска.</p>
+          </div>
+        </div>
+        <p>Перевыпуск мгновенно отзывает старый токен: приложения с прежним токеном перестанут синхронизироваться, пока не получат новый.</p>
+        <form method="post" action="/users/{{.U.ID}}/token"
+              data-confirm="Перевыпустить API-токен? Старый токен сразу перестанет работать."
+              data-confirm-title="Перевыпустить токен" data-confirm-ok="Перевыпустить" data-confirm-tone="danger"
+              onsubmit="if(!window.__pspJs)return confirm('Перевыпустить API-токен? Старый перестанет работать.')">
+          <div class="form-actions">
+            <button class="btn" type="submit">Перевыпустить API-токен</button>
+          </div>
+        </form>
+        <div class="panel__foot">Новый токен показывается один раз вверху страницы; скопируйте его сразу.</div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="delete-title">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title" id="delete-title">Удаление пользователя</h2>
+          <p class="panel__sub">Необратимое действие: пользователь и все его данные удаляются каскадом.</p>
+        </div>
+      </div>
+      <p>Будут удалены профиль, оценки, история снапшотов и OAuth-привязки; API-токен перестанет работать. Восстановить данные после удаления нельзя.</p>
+      <form class="form form--narrow" method="post" action="/users/{{.U.ID}}/delete"
+            data-confirm="Удалить пользователя {{.U.Name}} (id {{.U.ID}})? Оценки, история снапшотов и OAuth-привязки будут удалены безвозвратно."
+            data-confirm-title="Удалить пользователя" data-confirm-ok="Удалить" data-confirm-tone="danger"
+            onsubmit="if(!window.__pspJs)return confirm('Удалить пользователя и все его данные?')">
+        <div class="form-actions">
+          <button class="btn btn--danger" type="submit">Удалить пользователя</button>
+        </div>
+      </form>
+    </section>
+  </section>
+</div>
+{{end}}
 {{end}}
